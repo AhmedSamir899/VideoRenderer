@@ -1,0 +1,56 @@
+name: Build & Release Fork
+
+on:
+  push:
+    branches:
+      - linear_mode_claude
+      - master
+    tags:
+      - 'v*'
+    paths-ignore:
+      - '**.txt'
+      - '**.md'
+      - '**.cmd'
+      - '**.vcxproj.filters'
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: 'Publish zip to GitHub Releases?'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-2022
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Build VideoRenderer
+        shell: pwsh
+        run: |
+          .\build_mpcvr.cmd NoWait
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: MPC-Video-Renderer
+          path: _bin/MpcVideoRenderer*.zip
+          compression-level: 0
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && inputs.create_release)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
+          name: "MPC Video Renderer (${{ github.ref_name }})"
+          files: _bin/MpcVideoRenderer*.zip
+          prerelease: ${{ !startsWith(github.ref, 'refs/tags/') }}
