@@ -1,3 +1,5 @@
+#include "../resize/anti_ringing.hlsl"
+
 #ifndef AXIS
     #define AXIS 0
 #endif
@@ -14,6 +16,8 @@ cbuffer PS_CONSTANTS : register(b0)
     float2 wh;
     float2 dxdy;
     float2 scale;
+    float  arStrength;
+    float  scaleSpace;
 };
 
 struct PS_INPUT
@@ -44,6 +48,11 @@ float4 main(PS_INPUT input) : SV_Target
     #error ERROR: incorrect AXIS.
 #endif
 
+    Q0.rgb = ToScaleSpace(Q0.rgb, scaleSpace);
+    Q1.rgb = ToScaleSpace(Q1.rgb, scaleSpace);
+    Q2.rgb = ToScaleSpace(Q2.rgb, scaleSpace);
+    Q3.rgb = ToScaleSpace(Q3.rgb, scaleSpace);
+
     // calculate weights
     float t2 = t * t;
     float t3 = t * t2;
@@ -56,5 +65,8 @@ float4 main(PS_INPUT input) : SV_Target
     #error ERROR: incorrect METHOD.
 #endif
 
-    return w0123[0] * Q0 + w0123[1] * Q1 + w0123[2] * Q2 + w0123[3] * Q3; // interpolation output
+    float4 res = w0123[0] * Q0 + w0123[1] * Q1 + w0123[2] * Q2 + w0123[3] * Q3; // interpolation output
+    res = ApplyAntiRinging(res, min(Q1, Q2), max(Q1, Q2), arStrength);
+    res.rgb = FromScaleSpace(res.rgb, scaleSpace);
+    return res;
 }

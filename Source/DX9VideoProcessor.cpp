@@ -279,6 +279,9 @@ CDX9VideoProcessor::CDX9VideoProcessor(CMpcVideoRenderer* pFilter, const Setting
 	m_iUpscaling           = config.iUpscaling;
 	m_iDownscaling         = config.iDownscaling;
 	m_bInterpolateAt50pct  = config.bInterpolateAt50pct;
+	m_bAntiRinging         = config.bAntiRinging;
+	m_bLinearDownscale     = config.bLinearDownscale;
+	m_bSigmoidalUpscale    = config.bSigmoidalUpscale;
 	m_bUseDither           = config.bUseDither;
 	m_bDeintBlend          = config.bDeintBlend;
 	m_iSwapEffect          = config.iSwapEffect;
@@ -2058,6 +2061,9 @@ void CDX9VideoProcessor::Configure(const Settings_t& config)
 		m_bUseDither = config.bUseDither;
 		changeNumTextures = m_InternalTexFmt != D3DFMT_X8R8G8B8;
 	}
+	m_bAntiRinging = config.bAntiRinging;
+	m_bLinearDownscale = config.bLinearDownscale;
+	m_bSigmoidalUpscale = config.bSigmoidalUpscale;
 
 	if (config.iSwapEffect != m_iSwapEffect) {
 		m_iSwapEffect = config.iSwapEffect;
@@ -2760,22 +2766,27 @@ HRESULT CDX9VideoProcessor::ResizeShaderPass(IDirect3DTexture9* pTexture, IDirec
 	const int k = m_bInterpolateAt50pct ? 2 : 1;
 
 	int w1, h1;
+	bool downscaleX, downscaleY;
 	IDirect3DPixelShader9* resizerX;
 	IDirect3DPixelShader9* resizerY;
 	if (m_iRotation == 90 || m_iRotation == 270) {
 		w1 = srcRect.Height();
 		h1 = srcRect.Width();
-		resizerX = (w1 == w2) ? nullptr : (w1 > k * w2) ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
+		downscaleX = (w1 > k * w2);
+		downscaleY = (h1 > k * h2);
+		resizerX = (w1 == w2) ? nullptr : downscaleX ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
 		if (resizerX) {
-			resizerY = (h1 == h2) ? nullptr : (h1 > k * h2) ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
+			resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
 		} else {
-			resizerY = (h1 == h2) ? nullptr : (h1 > k * h2) ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p; // use X scaling here
+			resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p; // use X scaling here
 		}
 	} else {
 		w1 = srcRect.Width();
 		h1 = srcRect.Height();
-		resizerX = (w1 == w2) ? nullptr : (w1 > k * w2) ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
-		resizerY = (h1 == h2) ? nullptr : (h1 > k * h2) ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
+		downscaleX = (w1 > k * w2);
+		downscaleY = (h1 > k * h2);
+		resizerX = (w1 == w2) ? nullptr : downscaleX ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
+		resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
 	}
 
 	if (resizerX && resizerY) {
@@ -2787,7 +2798,7 @@ HRESULT CDX9VideoProcessor::ResizeShaderPass(IDirect3DTexture9* pTexture, IDirec
 		if (resizerX == resizerY) {
 			// one pass resize
 			hr = m_pD3DDevEx->SetRenderTarget(0, pRenderTarget);
-			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerX, m_iRotation, m_bFlip);
+			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerX, m_iRotation, m_bFlip, downscaleX);
 			DLogIf(FAILED(hr), L"CDX9VideoProcessor::ResizeShaderPass() : failed with error {}", HR2Str(hr));
 
 			return hr;
@@ -2816,22 +2827,22 @@ HRESULT CDX9VideoProcessor::ResizeShaderPass(IDirect3DTexture9* pTexture, IDirec
 
 		// resize width
 		hr = m_pD3DDevEx->SetRenderTarget(0, m_TexResize.pSurface);
-		hr = TextureResizeShader(pTexture, srcRect, resizeRect, resizerX, m_iRotation, m_bFlip);
+		hr = TextureResizeShader(pTexture, srcRect, resizeRect, resizerX, m_iRotation, m_bFlip, downscaleX);
 
 		// resize height
 		hr = m_pD3DDevEx->SetRenderTarget(0, pRenderTarget);
-		hr = TextureResizeShader(m_TexResize.pTexture, resizeRect, dstRect, resizerY, 0, false);
+		hr = TextureResizeShader(m_TexResize.pTexture, resizeRect, dstRect, resizerY, 0, false, downscaleY);
 	}
 	else {
 		hr = m_pD3DDevEx->SetRenderTarget(0, pRenderTarget);
 
 		if (resizerX) {
 			// one pass resize for width
-			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerX, m_iRotation, m_bFlip);
+			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerX, m_iRotation, m_bFlip, downscaleX);
 		}
 		else if (resizerY) {
 			// one pass resize for height
-			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerY, m_iRotation, m_bFlip);
+			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerY, m_iRotation, m_bFlip, downscaleY);
 		}
 		else {
 			// no resize
@@ -3199,7 +3210,7 @@ HRESULT CDX9VideoProcessor::TextureCopyRect(
 
 HRESULT CDX9VideoProcessor::TextureResizeShader(
 	IDirect3DTexture9* pTexture, const CRect& srcRect, const CRect& dstRect,
-	IDirect3DPixelShader9* pShader, const int iRotation, const bool bFlip)
+	IDirect3DPixelShader9* pShader, const int iRotation, const bool bFlip, const bool isDownscale)
 {
 	HRESULT hr = S_OK;
 
@@ -3271,7 +3282,7 @@ HRESULT CDX9VideoProcessor::TextureResizeShader(
 
 	float fConstData[][4] = {
 		{ dx, dy, 0, 0 },
-		{ scale_x, scale_y, 0, 0 },
+		{ scale_x, scale_y, m_bAntiRinging ? ANTI_RINGING_STRENGTH : 0.0f, GetScaleSpace(isDownscale) },
 	};
 	hr = m_pD3DDevEx->SetPixelShaderConstantF(0, (float*)fConstData, std::size(fConstData));
 	hr = m_pD3DDevEx->SetPixelShader(pShader);

@@ -1,3 +1,5 @@
+#include "../resize/anti_ringing.hlsl"
+
 #ifndef AXIS
     #define AXIS 0
 #endif
@@ -12,6 +14,8 @@ cbuffer PS_CONSTANTS : register(b0)
     float2 wh;
     float2 dxdy;
     float2 scale;
+    float  arStrength;
+    float  scaleSpace;
 };
 
 struct PS_INPUT
@@ -43,6 +47,11 @@ float4 main(PS_INPUT input) : SV_Target
 #else
     #error ERROR: incorrect AXIS.
 #endif
+        Q0.rgb = ToScaleSpace(Q0.rgb, scaleSpace);
+        Q1.rgb = ToScaleSpace(Q1.rgb, scaleSpace);
+        Q2.rgb = ToScaleSpace(Q2.rgb, scaleSpace);
+        Q3.rgb = ToScaleSpace(Q3.rgb, scaleSpace);
+
         float4 wset = float3(0., 1., 2.).yxyz + float2(t, -t).xxyy;
         float4 w = sin(wset * PI) * sin(wset * PI * .5) / (wset * wset * PI * PI * .5);
 
@@ -50,7 +59,10 @@ float4 main(PS_INPUT input) : SV_Target
         w.y += wc * (1. - t);
         w.z += wc * t;
 
-        return w.x * Q0 + w.y * Q1 + w.z * Q2 + w.w * Q3; // interpolation output
+        float4 res = w.x * Q0 + w.y * Q1 + w.z * Q2 + w.w * Q3; // interpolation output
+        res = ApplyAntiRinging(res, min(Q1, Q2), max(Q1, Q2), arStrength);
+        res.rgb = FromScaleSpace(res.rgb, scaleSpace);
+        return res;
     }
 
     return Q1; // case t == 0. is required to return sample Q1, because of a possible division by 0.

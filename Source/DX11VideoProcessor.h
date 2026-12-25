@@ -61,6 +61,16 @@ private:
 	CComPtr<ID3D11Buffer>         m_pVertexBuffer;
 	CComPtr<ID3D11Buffer>         m_pResizeShaderConstantBuffer;
 	CComPtr<ID3D11Buffer>         m_pHalfOUtoInterlaceConstantBuffer;
+	// must match cbuffer PS_CONSTANTS in ps_interpolation_*.hlsl / ps_convolution.hlsl (16-byte packed)
+	struct PS_RESIZE_CONSTANTS {
+		float wh[2];
+		float dxdy[2];
+		float scale[2];
+		float arStrength;
+		float scaleSpace; // 0 = gamma/as-is, 1 = linear-light (downscale), 2 = sigmoidal (upscale)
+	};
+	static_assert(sizeof(PS_RESIZE_CONSTANTS) % 16 == 0);
+
 	// must match cbuffer PS_CONSTANTS in ps_final_pass.hlsl (16-byte packed)
 	struct PS_FINAL_PASS_CONSTANTS {
 		float ditherCoordScale[2];
@@ -378,7 +388,20 @@ private:
 	}
 	bool NeedsHighPrecisionInternalTex() const {
 		return NeedsShaderVPForFeatures()
+			|| m_bLinearDownscale || m_bSigmoidalUpscale
 			|| (m_bConvertToSdr && !IsHdrPassthroughActive() && SourceIsHDR10orHLG());
+	}
+	float GetScaleSpace(bool isDownscale) const {
+		if (IsHdrEncodedOutput() || m_InternalTexFmt != DXGI_FORMAT_R16G16B16A16_FLOAT) {
+			return 0.0f;
+		}
+		if (isDownscale && m_bLinearDownscale) {
+			return 1.0f;
+		}
+		if (!isDownscale && m_bSigmoidalUpscale) {
+			return 2.0f;
+		}
+		return 0.0f;
 	}
 
 	bool HandleHDRToggle();
@@ -467,7 +490,7 @@ private:
 	HRESULT TextureResizeShader(const Tex2D_t& Tex, ID3D11Texture2D* pRenderTarget,
 								const CRect& srcRect, const CRect& destRect,
 								ID3D11PixelShader* pPixelShader,
-								const int iRotation, const bool bFlip);
+								const int iRotation, const bool bFlip, const bool isDownscale);
 
 	void UpdateStatsPresent();
 	void UpdateStatsStatic() override;

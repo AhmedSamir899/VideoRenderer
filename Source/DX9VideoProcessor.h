@@ -164,6 +164,18 @@ private:
 		return !m_bConvertToSdr && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
 			|| (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG && m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020));
 	}
+	float GetScaleSpace(bool isDownscale) const {
+		if (IsHdrEncodedOutput() || m_InternalTexFmt != D3DFMT_A16B16G16R16F) {
+			return 0.0f;
+		}
+		if (isDownscale && m_bLinearDownscale) {
+			return 1.0f;
+		}
+		if (!isDownscale && m_bSigmoidalUpscale) {
+			return 2.0f;
+		}
+		return 0.0f;
+	}
 
 	HRESULT SetShaderDoviCurvesPoly();
 
@@ -238,7 +250,7 @@ private:
 	HRESULT TextureCopyRect(IDirect3DTexture9* pTexture, const CRect& srcRect, const CRect& dstRect,
 		D3DTEXTUREFILTERTYPE filter, const int iRotation, const bool bFlip);
 	HRESULT TextureResizeShader(IDirect3DTexture9* pTexture, const CRect& srcRect, const CRect& dstRect,
-		IDirect3DPixelShader9* pShader, const int iRotation, const bool bFlip);
+		IDirect3DPixelShader9* pShader, const int iRotation, const bool bFlip, const bool isDownscale);
 
 	void UpdateStatsPresent();
 	void UpdateStatsStatic() override;

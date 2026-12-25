@@ -51,6 +51,9 @@
 #define OPT_SaturationMode                 L"SaturationMode"
 #define OPT_DebandStrength                 L"DebandStrength"
 #define OPT_DebandFadeStrength             L"DebandFadeStrength"
+#define OPT_AntiRinging                    L"AntiRinging"
+#define OPT_LinearDownscale                L"LinearDownscale"
+#define OPT_SigmoidalUpscale               L"SigmoidalUpscale"
 #define OPT_Upscaling                      L"Upscaling"
 #define OPT_Downscaling                    L"Downscaling"
 #define OPT_InterpolateAt50pct             L"InterpolateAt50pct"
@@ -250,6 +253,15 @@ CMpcVideoRenderer::CMpcVideoRenderer(LPUNKNOWN pUnk, HRESULT* phr)
 		}
 		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_DebandFadeStrength, dw)) {
 			m_Sets.iDebandFadeStrength = discard<int>(dw, 0, 0, DEBAND_COUNT-1);
+		}
+		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_AntiRinging, dw)) {
+			m_Sets.bAntiRinging = !!discard<int>(dw, 0, 0, 1);
+		}
+		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_LinearDownscale, dw)) {
+			m_Sets.bLinearDownscale = !!discard<int>(dw, 0, 0, 1);
+		}
+		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_SigmoidalUpscale, dw)) {
+			m_Sets.bSigmoidalUpscale = !!discard<int>(dw, 0, 0, 1);
 		}
 		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_Upscaling, dw)) {
 			m_Sets.iUpscaling = discard<int>(dw, UPSCALE_CatmullRom, 0, UPSCALE_COUNT-1);
@@ -1389,6 +1401,9 @@ STDMETHODIMP CMpcVideoRenderer::SaveSettings()
 		key.SetDWORDValue(OPT_SaturationMode,      m_Sets.iSaturationMode);
 		key.SetDWORDValue(OPT_DebandStrength,      m_Sets.iDebandStrength);
 		key.SetDWORDValue(OPT_DebandFadeStrength,  m_Sets.iDebandFadeStrength);
+		key.SetDWORDValue(OPT_AntiRinging,         m_Sets.bAntiRinging);
+		key.SetDWORDValue(OPT_LinearDownscale,     m_Sets.bLinearDownscale);
+		key.SetDWORDValue(OPT_SigmoidalUpscale,    m_Sets.bSigmoidalUpscale);
 		key.SetDWORDValue(OPT_Upscaling,           m_Sets.iUpscaling);
 		key.SetDWORDValue(OPT_Downscaling,         m_Sets.iDownscaling);
 		key.SetDWORDValue(OPT_InterpolateAt50pct,  m_Sets.bInterpolateAt50pct);

@@ -1,3 +1,5 @@
+#include "../resize/anti_ringing.hlsl"
+
 #ifndef AXIS
     #define AXIS 0
 #endif
@@ -8,6 +10,7 @@
 
 sampler s0 : register(s0);
 float2 dxdy : register(c0);
+float4 scaleParams : register(c1); // xy = scale, z = arStrength, w = scaleSpace
 
 float4 main(float2 tex : TEXCOORD0) : COLOR
 {
@@ -30,6 +33,11 @@ float4 main(float2 tex : TEXCOORD0) : COLOR
     #error ERROR: incorrect AXIS.
 #endif
 
+    Q0.rgb = ToScaleSpace(Q0.rgb, scaleParams.w);
+    Q1.rgb = ToScaleSpace(Q1.rgb, scaleParams.w);
+    Q2.rgb = ToScaleSpace(Q2.rgb, scaleParams.w);
+    Q3.rgb = ToScaleSpace(Q3.rgb, scaleParams.w);
+
     // calculate weights
     float t2 = t * t;
     float t3 = t * t2;
@@ -42,5 +50,8 @@ float4 main(float2 tex : TEXCOORD0) : COLOR
     #error ERROR: incorrect METHOD.
 #endif
 
-    return w0123[0] * Q0 + w0123[1] * Q1 + w0123[2] * Q2 + w0123[3] * Q3; // interpolation output
+    float4 res = w0123[0] * Q0 + w0123[1] * Q1 + w0123[2] * Q2 + w0123[3] * Q3; // interpolation output
+    res = ApplyAntiRinging(res, min(Q1, Q2), max(Q1, Q2), scaleParams.z);
+    res.rgb = FromScaleSpace(res.rgb, scaleParams.w);
+    return res;
 }

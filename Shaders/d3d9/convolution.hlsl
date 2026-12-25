@@ -1,16 +1,17 @@
 
 sampler s0   : register(s0); // input texture
 float2 dxdy  : register(c0);
-float2 scale : register(c1);
+float4 scaleParams : register(c1); // xy = scale, z = arStrength, w = scaleSpace
 
 #include "../resize/convolution_filters.hlsl"
+#include "../resize/anti_ringing.hlsl"
 
 #ifndef AXIS
     #define AXIS 0
 #endif
 
-static const float support = filter_support * scale[AXIS];
-static const float ss = 1.0 / scale[AXIS];
+static const float support = filter_support * scaleParams[AXIS];
+static const float ss = 1.0 / scaleParams[AXIS];
 
 float4 main ( float2 tex : TEXCOORD0 ) : COLOR
 {
@@ -21,17 +22,32 @@ float4 main ( float2 tex : TEXCOORD0 ) : COLOR
 
     float ww = 0.0;
     float4 avg = 0;
+    float4 lo = 1e6;
+    float4 hi = -1e6;
+    bool haveBounds = false;
 
     [loop] for (int n = low; n < high; n++) {
-        float w = filter((n - tex[AXIS] + 0.5) * ss);
+        float d = (n - tex[AXIS] + 0.5) * ss;
+        float w = filter(d);
         ww += w;
 #if (AXIS == 0)
-        avg += w * tex2D(s0, (tex + float2(n - tex[AXIS] + 0.5, 0)) * dxdy, 0, 0);
+        float4 c = tex2D(s0, (tex + float2(n - tex[AXIS] + 0.5, 0)) * dxdy, 0, 0);
 #else
-        avg += w * tex2D(s0, (tex + float2(0, n - tex[AXIS] + 0.5)) * dxdy, 0, 0);
+        float4 c = tex2D(s0, (tex + float2(0, n - tex[AXIS] + 0.5)) * dxdy, 0, 0);
 #endif
+        c.rgb = ToScaleSpace(c.rgb, scaleParams.w);
+        avg += w * c;
+        if (scaleParams.z > 0.0 && abs(d) <= 1.0) {
+            lo = haveBounds ? min(lo, c) : c;
+            hi = haveBounds ? max(hi, c) : c;
+            haveBounds = true;
+        }
     }
     avg /= ww;
+    if (haveBounds) {
+        avg = ApplyAntiRinging(avg, lo, hi, scaleParams.z);
+    }
+    avg.rgb = FromScaleSpace(avg.rgb, scaleParams.w);
 
     return avg;
 }

@@ -1,4 +1,5 @@
 // compensated Lanczos2
+#include "../resize/anti_ringing.hlsl"
 
 #ifndef AXIS
     #define AXIS 0
@@ -8,6 +9,7 @@
 
 sampler s0 : register(s0);
 float2 dxdy : register(c0);
+float4 scaleParams : register(c1); // xy = scale, z = arStrength, w = scaleSpace
 
 float4 main(float2 tex : TEXCOORD0) : COLOR
 {
@@ -32,6 +34,11 @@ float4 main(float2 tex : TEXCOORD0) : COLOR
         float4 Q2 = tex2D(s0, (pos+float2(.5, 1.5))*dxdy);
         float4 Q3 = tex2D(s0, (pos+float2(.5, 2.5))*dxdy);
 #endif
+        Q0.rgb = ToScaleSpace(Q0.rgb, scaleParams.w);
+        Q1.rgb = ToScaleSpace(Q1.rgb, scaleParams.w);
+        Q2.rgb = ToScaleSpace(Q2.rgb, scaleParams.w);
+        Q3.rgb = ToScaleSpace(Q3.rgb, scaleParams.w);
+
         float4 wset = float3(0., 1., 2.).yxyz+float2(t, -t).xxyy;
         float4 w = sin(wset*PI)*sin(wset*PI*.5)/(wset*wset*PI*PI*.5);
 
@@ -39,7 +46,10 @@ float4 main(float2 tex : TEXCOORD0) : COLOR
         w.y += wc*(1.-t);
         w.z += wc*t;
 
-        return w.x*Q0+w.y*Q1+w.z*Q2+w.w*Q3; // interpolation output
+        float4 res = w.x*Q0+w.y*Q1+w.z*Q2+w.w*Q3; // interpolation output
+        res = ApplyAntiRinging(res, min(Q1, Q2), max(Q1, Q2), scaleParams.z);
+        res.rgb = FromScaleSpace(res.rgb, scaleParams.w);
+        return res;
     }
 
     return Q1; // case t == 0. is required to return sample Q1, because of a possible division by 0.

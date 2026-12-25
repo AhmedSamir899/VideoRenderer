@@ -121,6 +121,9 @@ void CVRMainPPage::SetControls()
 	CheckDlgButton(IDC_CHECK6, m_SetsPP.bInterpolateAt50pct   ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK10, m_SetsPP.bUseDither           ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK17, m_SetsPP.bDeintBlend          ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(IDC_CHECK_ANTIRINGING, m_SetsPP.bAntiRinging     ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(IDC_CHECK_LINEARDOWN,  m_SetsPP.bLinearDownscale ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(IDC_CHECK_SIGMOIDUP,   m_SetsPP.bSigmoidalUpscale ? BST_CHECKED : BST_UNCHECKED);
 
 	CheckDlgButton(IDC_CHECK11, m_SetsPP.bExclusiveFS         ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK15, m_SetsPP.bVBlankBeforePresent ? BST_CHECKED : BST_UNCHECKED);
@@ -384,6 +387,15 @@ HRESULT CVRMainPPage::OnActivate()
 		L"and turns the fade detection off.\n"
 		L"The detection needs about 7 frames to react (about 0.3 s at 24 fps).\n"
 		L"Direct3D 11 only.");
+	AddHint(IDC_CHECK_ANTIRINGING,
+		L"Clamps separable upscalers and downscalers toward local neighbor extrema\n"
+		L"to reduce ringing halos around sharp edges and text.");
+	AddHint(IDC_CHECK_LINEARDOWN,
+		L"Performs SDR downscaling in linear light (gamma 2.2) instead of gamma space.\n"
+		L"Uses 16-bit float internal textures in Auto mode.");
+	AddHint(IDC_CHECK_SIGMOIDUP,
+		L"Performs SDR upscaling in sigmoidal light space to reduce bright-on-dark haloing.\n"
+		L"Uses 16-bit float internal textures in Auto mode.");
 	AddHint(IDC_COMBO2,
 		L"Used to increase image size when the\n"
 		"DVXA2/D3D11 Video Processor is not used for resizing.");
@@ -457,6 +469,21 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 			}
 			if (nID == IDC_CHECK10) {
 				m_SetsPP.bUseDither = IsDlgButtonChecked(IDC_CHECK10) == BST_CHECKED;
+				SetDirty();
+				return (LRESULT)1;
+			}
+			if (nID == IDC_CHECK_ANTIRINGING) {
+				m_SetsPP.bAntiRinging = IsDlgButtonChecked(IDC_CHECK_ANTIRINGING) == BST_CHECKED;
+				SetDirty();
+				return (LRESULT)1;
+			}
+			if (nID == IDC_CHECK_LINEARDOWN) {
+				m_SetsPP.bLinearDownscale = IsDlgButtonChecked(IDC_CHECK_LINEARDOWN) == BST_CHECKED;
+				SetDirty();
+				return (LRESULT)1;
+			}
+			if (nID == IDC_CHECK_SIGMOIDUP) {
+				m_SetsPP.bSigmoidalUpscale = IsDlgButtonChecked(IDC_CHECK_SIGMOIDUP) == BST_CHECKED;
 				SetDirty();
 				return (LRESULT)1;
 			}

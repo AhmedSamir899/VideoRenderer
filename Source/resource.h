@@ -161,6 +161,9 @@
 #define IDC_COMBO_DEBAND                1073
 #define IDC_STATIC_DEBAND_FADE          1074
 #define IDC_COMBO_DEBAND_FADE           1075
+#define IDC_CHECK_ANTIRINGING           1076
+#define IDC_CHECK_LINEARDOWN            1077
+#define IDC_CHECK_SIGMOIDUP             1078
 
 // Next default values for new objects
 // 
@@ -168,7 +171,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        106
 #define _APS_NEXT_COMMAND_VALUE         40001
-#define _APS_NEXT_CONTROL_VALUE         1076
+#define _APS_NEXT_CONTROL_VALUE         1079
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

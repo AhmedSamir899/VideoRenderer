@@ -97,6 +97,9 @@ protected:
 	int  m_iSaturationMode                 = SATMODE_Legacy;
 	int  m_iDebandStrength                 = DEBAND_Off;
 	int  m_iDebandFadeStrength             = 0;
+	bool m_bAntiRinging                    = false;
+	bool m_bLinearDownscale                = false;
+	bool m_bSigmoidalUpscale               = false;
 	int  m_iUpscaling                      = UPSCALE_CatmullRom; // interpolation
 	int  m_iDownscaling                    = DOWNSCALE_Hamming;  // convolution
 	bool m_bInterpolateAt50pct             = true;
@@ -214,6 +217,8 @@ protected:
 	UINT m_MaxDisplayLuminance = 0;
 
 	CVideoProcessor(CMpcVideoRenderer* pFilter) : m_pFilter(pFilter) {}
+
+	static constexpr float ANTI_RINGING_STRENGTH = 0.8f;
 
 	static void ComputeDitherR2Offset(UINT frameIndex, float& outX, float& outY) {
 		// Plastic-constant R2 low-discrepancy sequence (computed in double to avoid float drift)

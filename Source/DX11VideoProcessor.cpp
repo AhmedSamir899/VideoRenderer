@@ -352,7 +352,7 @@ HRESULT CDX11VideoProcessor::TextureResizeShader(
 	const Tex2D_t& Tex, ID3D11Texture2D* pRenderTarget,
 	const CRect& srcRect, const CRect& dstRect,
 	ID3D11PixelShader* pPixelShader,
-	const int iRotation, const bool bFlip)
+	const int iRotation, const bool bFlip, const bool isDownscale)
 {
 	CComPtr<ID3D11RenderTargetView> pRenderTargetView;
 
@@ -367,9 +367,12 @@ HRESULT CDX11VideoProcessor::TextureResizeShader(
 		return hr;
 	}
 
-	const FLOAT constants[][4] = {
-		{(float)Tex.desc.Width, (float)Tex.desc.Height, 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height},
-		{(float)srcRect.Width() / dstRect.Width(), (float)srcRect.Height() / dstRect.Height(), 0, 0}
+	const PS_RESIZE_CONSTANTS constants = {
+		{ (float)Tex.desc.Width, (float)Tex.desc.Height },
+		{ 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height },
+		{ (float)srcRect.Width() / dstRect.Width(), (float)srcRect.Height() / dstRect.Height() },
+		m_bAntiRinging ? ANTI_RINGING_STRENGTH : 0.0f,
+		GetScaleSpace(isDownscale)
 	};
 
 	D3D11_MAPPED_SUBRESOURCE mr;
@@ -416,6 +419,9 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_iUpscaling           = config.iUpscaling;
 	m_iDownscaling         = config.iDownscaling;
 	m_bInterpolateAt50pct  = config.bInterpolateAt50pct;
+	m_bAntiRinging         = config.bAntiRinging;
+	m_bLinearDownscale     = config.bLinearDownscale;
+	m_bSigmoidalUpscale    = config.bSigmoidalUpscale;
 	m_bUseDither           = config.bUseDither;
 	m_bDeintBlend          = config.bDeintBlend;
 	m_iSwapEffect          = config.iSwapEffect;
@@ -3552,22 +3558,27 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 	const int k = m_bInterpolateAt50pct ? 2 : 1;
 
 	int w1, h1;
+	bool downscaleX, downscaleY;
 	ID3D11PixelShader* resizerX;
 	ID3D11PixelShader* resizerY;
 	if (rotation == 90 || rotation == 270) {
 		w1 = srcRect.Height();
 		h1 = srcRect.Width();
-		resizerX = (w1 == w2) ? nullptr : (w1 > k * w2) ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
+		downscaleX = (w1 > k * w2);
+		downscaleY = (h1 > k * h2);
+		resizerX = (w1 == w2) ? nullptr : downscaleX ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
 		if (resizerX) {
-			resizerY = (h1 == h2) ? nullptr : (h1 > k * h2) ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
+			resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
 		} else {
-			resizerY = (h1 == h2) ? nullptr : (h1 > k * h2) ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p; // use X scaling here
+			resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p; // use X scaling here
 		}
 	} else {
 		w1 = srcRect.Width();
 		h1 = srcRect.Height();
-		resizerX = (w1 == w2) ? nullptr : (w1 > k * w2) ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
-		resizerY = (h1 == h2) ? nullptr : (h1 > k * h2) ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
+		downscaleX = (w1 > k * w2);
+		downscaleY = (h1 > k * h2);
+		resizerX = (w1 == w2) ? nullptr : downscaleX ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
+		resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
 	}
 
 	if (resizerX && resizerY) {
@@ -3578,7 +3589,7 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 
 		if (resizerX == resizerY) {
 			// one pass resize
-			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerX, rotation, m_bFlip);
+			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerX, rotation, m_bFlip, downscaleX);
 			DLogIf(FAILED(hr), L"CDX11VideoProcessor::ResizeShaderPass() : failed with error {}", HR2Str(hr));
 
 			return hr;
@@ -3606,18 +3617,18 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 		CRect resizeRect(dstRect.left, 0, dstRect.right, texHeight);
 
 		// First resize pass
-		hr = TextureResizeShader(Tex, m_TexResize.pTexture, srcRect, resizeRect, resizerX, rotation, m_bFlip);
+		hr = TextureResizeShader(Tex, m_TexResize.pTexture, srcRect, resizeRect, resizerX, rotation, m_bFlip, downscaleX);
 		// Second resize pass
-		hr = TextureResizeShader(m_TexResize, pRenderTarget, resizeRect, dstRect, resizerY, 0, false);
+		hr = TextureResizeShader(m_TexResize, pRenderTarget, resizeRect, dstRect, resizerY, 0, false, downscaleY);
 	}
 	else {
 		if (resizerX) {
 			// one pass resize for width
-			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerX, rotation, m_bFlip);
+			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerX, rotation, m_bFlip, downscaleX);
 		}
 		else if (resizerY) {
 			// one pass resize for height
-			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerY, rotation, m_bFlip);
+			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerY, rotation, m_bFlip, downscaleY);
 		}
 		else {
 			// no resize
@@ -4657,6 +4668,14 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	if (config.bUseDither != m_bUseDither) {
 		m_bUseDither = config.bUseDither;
 		changeNumTextures = m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM;
+	}
+	m_bAntiRinging = config.bAntiRinging;
+	if (config.bLinearDownscale != m_bLinearDownscale || config.bSigmoidalUpscale != m_bSigmoidalUpscale) {
+		m_bLinearDownscale = config.bLinearDownscale;
+		m_bSigmoidalUpscale = config.bSigmoidalUpscale;
+		if (m_iTexFormat == TEXFMT_AUTOINT) {
+			changeTextures = true;
+		}
 	}
 
 	if (config.iSwapEffect != m_iSwapEffect) {

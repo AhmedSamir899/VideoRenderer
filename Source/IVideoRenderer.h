@@ -172,6 +172,9 @@ struct Settings_t {
 	int iSaturationMode;
 	int iDebandStrength;
 	int iDebandFadeStrength; // 0 = same as iDebandStrength, otherwise DEBAND_Low..DEBAND_High (used while a fade is detected)
+	bool bAntiRinging;
+	bool bLinearDownscale;
+	bool bSigmoidalUpscale;
 
 	Settings_t() {
 		SetDefault();
@@ -233,6 +236,9 @@ struct Settings_t {
 		iSaturationMode                 = SATMODE_Legacy;
 		iDebandStrength                 = DEBAND_Off;
 		iDebandFadeStrength             = 0;
+		bAntiRinging                    = false;
+		bLinearDownscale                = false;
+		bSigmoidalUpscale               = false;
 	}
 };
 
