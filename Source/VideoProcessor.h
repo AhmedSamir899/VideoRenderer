@@ -100,6 +100,11 @@ protected:
 	bool m_bAntiRinging                    = false;
 	bool m_bLinearDownscale                = false;
 	bool m_bSigmoidalUpscale               = false;
+	bool m_bAutoProfile                    = false;
+	float m_fFilmGrainStrength             = 0.0f;
+	float m_fAbSplitX                      = 0.0f;
+	float m_fCasSharpness                  = 0.0f;
+	std::wstring m_sLut3DPath;
 	int  m_iUpscaling                      = UPSCALE_CatmullRom; // interpolation
 	int  m_iDownscaling                    = DOWNSCALE_Hamming;  // convolution
 	bool m_bInterpolateAt50pct             = true;

@@ -81,11 +81,16 @@ private:
 		float ditherCoordScale[2];
 		float ditherOffset[2];
 		float lutParams[4];    // x = (N-1)/N, y = 0.5/N, z = enabled, w = reserved
-		float effectParams[4]; // x = grainStrength, y = abSplitX, zw = reserved
+		float effectParams[4]; // x = grainStrength, y = abSplitX, z = casSharpness, w = reserved
+		float texParams[4];    // xy = 1/texSize, zw = reserved
 	};
 	static_assert(sizeof(PS_FINAL_PASS_CONSTANTS) % 16 == 0);
 
-	CComPtr<ID3D11Buffer>         m_pFinalPassConstantBuffer;
+	CComPtr<ID3D11Buffer>             m_pFinalPassConstantBuffer;
+	CComPtr<ID3D11Texture3D>          m_pLut3D;
+	CComPtr<ID3D11ShaderResourceView> m_pLut3DSRV;
+	UINT                              m_uLut3DSize = 0;
+	std::wstring                      m_sLoadedLut3DPath;
 	CComPtr<ID3D11Texture2D>      m_pEwaJinc3Lut;
 	CComPtr<ID3D11ShaderResourceView> m_pEwaJinc3LutSRV;
 	CComPtr<ID3D11Texture2D>      m_pEwaJinc3SharpLut;
@@ -333,6 +338,7 @@ private:
 
 	HMONITOR m_lastFullscreenHMonitor = nullptr;
 	AutoProfile::DisplayProfile_t m_DisplayProfile;
+	AutoProfile::ResolvedPipeline_t m_ResolvedProfile;
 	AutoProfile::CGpuFrameGovernor m_GpuGovernor;
 
 	D3DCOLOR m_dwStatsTextColor = D3DCOLOR_XRGB(255, 255, 255);
@@ -406,22 +412,56 @@ private:
 			|| (tf == MFVideoTransFunc_HLG && (passthrough || m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020)));
 	}
 	bool NeedsShaderVPForFeatures() const {
-		return (m_iSaturationMode >= SATMODE_LinearLight || m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0)
+		return (EffectiveSaturationMode() >= SATMODE_LinearLight || m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0)
 			&& !IsHdrEncodedOutput();
 	}
 	bool NeedsHighPrecisionInternalTex() const {
+		if (m_bAutoProfile) {
+			return m_ResolvedProfile.useHighPrecision || NeedsShaderVPForFeatures()
+				|| (m_bConvertToSdr && !IsHdrPassthroughActive() && SourceIsHDR10orHLG());
+		}
 		return NeedsShaderVPForFeatures()
 			|| m_bLinearDownscale || m_bSigmoidalUpscale
 			|| (m_bConvertToSdr && !IsHdrPassthroughActive() && SourceIsHDR10orHLG());
+	}
+	bool EffectiveAntiRinging() const {
+		return m_bAntiRinging || (m_bAutoProfile && m_ResolvedProfile.useAntiRinging);
+	}
+	bool EffectiveLinearDownscale() const {
+		return m_bLinearDownscale || (m_bAutoProfile && m_ResolvedProfile.useLinearDownscale);
+	}
+	bool EffectiveSigmoidalUpscale() const {
+		return m_bSigmoidalUpscale || (m_bAutoProfile && m_ResolvedProfile.useSigmoidalUp);
+	}
+	int EffectiveSaturationMode() const {
+		if (m_iSaturationMode != SATMODE_Legacy) {
+			return m_iSaturationMode;
+		}
+		return (m_bAutoProfile && m_ResolvedProfile.useOklabGamut) ? SATMODE_Oklab : SATMODE_Legacy;
+	}
+	int EffectiveHdrMaxNits() const {
+		if (m_bAutoProfile && m_DisplayProfile.hdrEnabled && m_iHdrDisplayMaxNits == HDR_NITS_DEF) {
+			return static_cast<int>(m_ResolvedProfile.effectiveMaxNits);
+		}
+		return m_iHdrDisplayMaxNits;
+	}
+	bool IsLut3DAllowed() const {
+		return !m_bHdrDisplayModeEnabled && !m_bACMEnabled;
+	}
+	bool HasFinalPassEffects() const {
+		return (m_pLut3DSRV && IsLut3DAllowed())
+			|| m_fFilmGrainStrength > 0.0f
+			|| m_fCasSharpness > 0.0f
+			|| m_fAbSplitX > 0.0f;
 	}
 	float GetScaleSpace(bool isDownscale) const {
 		if (IsHdrEncodedOutput() || m_InternalTexFmt != DXGI_FORMAT_R16G16B16A16_FLOAT) {
 			return 0.0f;
 		}
-		if (isDownscale && m_bLinearDownscale) {
+		if (isDownscale && EffectiveLinearDownscale()) {
 			return 1.0f;
 		}
-		if (!isDownscale && m_bSigmoidalUpscale) {
+		if (!isDownscale && EffectiveSigmoidalUpscale()) {
 			return 2.0f;
 		}
 		return 0.0f;
@@ -486,6 +526,9 @@ private:
 	HRESULT UpdateConvertColorShader();
 	HRESULT EnsureEwaJinc3Luts();
 	void ReleaseEwaJinc3Luts();
+	HRESULT LoadLut3DFile(const std::wstring& path);
+	void ReleaseLut3D();
+	void UpdateAutoProfile();
 	void UpdateBitmapShader();
 
 	HRESULT D3D11VPPass(ID3D11Texture2D* pRenderTarget, const CRect& srcRect, const CRect& dstRect, const bool second);

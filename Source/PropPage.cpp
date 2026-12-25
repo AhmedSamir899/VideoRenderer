@@ -124,6 +124,7 @@ void CVRMainPPage::SetControls()
 	CheckDlgButton(IDC_CHECK_ANTIRINGING, m_SetsPP.bAntiRinging     ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK_LINEARDOWN,  m_SetsPP.bLinearDownscale ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK_SIGMOIDUP,   m_SetsPP.bSigmoidalUpscale ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(IDC_CHECK_AUTOPROFILE, m_SetsPP.bAutoProfile      ? BST_CHECKED : BST_UNCHECKED);
 
 	CheckDlgButton(IDC_CHECK11, m_SetsPP.bExclusiveFS         ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK15, m_SetsPP.bVBlankBeforePresent ? BST_CHECKED : BST_UNCHECKED);
@@ -177,6 +178,7 @@ void CVRMainPPage::EnableControls()
 	GetDlgItem(IDC_COMBO_DEBAND).EnableWindow(m_SetsPP.bUseD3D11);
 	GetDlgItem(IDC_STATIC_DEBAND_FADE).EnableWindow(m_SetsPP.bUseD3D11);
 	GetDlgItem(IDC_COMBO_DEBAND_FADE).EnableWindow(m_SetsPP.bUseD3D11);
+	GetDlgItem(IDC_CHECK_AUTOPROFILE).EnableWindow(m_SetsPP.bUseD3D11);
 	GetDlgItem(IDC_STATIC_SDRTM).EnableWindow(m_SetsPP.bConvertToSdr);
 	GetDlgItem(IDC_COMBO_SDRTM).EnableWindow(m_SetsPP.bConvertToSdr);
 	GetDlgItem(IDC_STATIC8).EnableWindow(m_SetsPP.bConvertToSdr);
@@ -400,6 +402,10 @@ HRESULT CVRMainPPage::OnActivate()
 	AddHint(IDC_CHECK_SIGMOIDUP,
 		L"Performs SDR upscaling in sigmoidal light space to reduce bright-on-dark haloing.\n"
 		L"Uses 16-bit float internal textures in Auto mode.");
+	AddHint(IDC_CHECK_AUTOPROFILE,
+		L"Automatically chooses safe color management (HDR > ACM > ICC/3D LUT > Oklab),\n"
+		L"anti-ringing, scaling space, precision, and HDR peak fallback based on the display.\n"
+		L"Direct3D 11 only.");
 	AddHint(IDC_COMBO2,
 		L"Used to increase image size when the\n"
 		"DVXA2/D3D11 Video Processor is not used for resizing.");
@@ -488,6 +494,11 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 			}
 			if (nID == IDC_CHECK_SIGMOIDUP) {
 				m_SetsPP.bSigmoidalUpscale = IsDlgButtonChecked(IDC_CHECK_SIGMOIDUP) == BST_CHECKED;
+				SetDirty();
+				return (LRESULT)1;
+			}
+			if (nID == IDC_CHECK_AUTOPROFILE) {
+				m_SetsPP.bAutoProfile = IsDlgButtonChecked(IDC_CHECK_AUTOPROFILE) == BST_CHECKED;
 				SetDirty();
 				return (LRESULT)1;
 			}

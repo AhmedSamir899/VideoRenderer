@@ -166,6 +166,7 @@
 #define IDC_CHECK_ANTIRINGING           1076
 #define IDC_CHECK_LINEARDOWN            1077
 #define IDC_CHECK_SIGMOIDUP             1078
+#define IDC_CHECK_AUTOPROFILE           1079
 
 // Next default values for new objects
 // 
@@ -173,7 +174,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        106
 #define _APS_NEXT_COMMAND_VALUE         40001
-#define _APS_NEXT_CONTROL_VALUE         1079
+#define _APS_NEXT_CONTROL_VALUE         1080
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

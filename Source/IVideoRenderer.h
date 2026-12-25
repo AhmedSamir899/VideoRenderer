@@ -178,6 +178,11 @@ struct Settings_t {
 	bool bAntiRinging;
 	bool bLinearDownscale;
 	bool bSigmoidalUpscale;
+	bool bAutoProfile;
+	float fFilmGrainStrength;
+	float fAbSplitX;
+	float fCasSharpness;
+	wchar_t sLut3DPath[MAX_PATH];
 
 	Settings_t() {
 		SetDefault();
@@ -242,6 +247,11 @@ struct Settings_t {
 		bAntiRinging                    = false;
 		bLinearDownscale                = false;
 		bSigmoidalUpscale               = false;
+		bAutoProfile                    = false; // opt-in so existing manual overrides stay untouched
+		fFilmGrainStrength              = 0.0f;
+		fAbSplitX                       = 0.0f;
+		fCasSharpness                   = 0.0f;
+		sLut3DPath[0]                   = L'\0';
 	}
 };
 

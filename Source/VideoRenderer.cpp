@@ -54,6 +54,11 @@
 #define OPT_AntiRinging                    L"AntiRinging"
 #define OPT_LinearDownscale                L"LinearDownscale"
 #define OPT_SigmoidalUpscale               L"SigmoidalUpscale"
+#define OPT_AutoProfile                    L"AutoProfile"
+#define OPT_FilmGrainStrength              L"FilmGrainStrength"
+#define OPT_AbSplitX                       L"AbSplitX"
+#define OPT_CasSharpness                   L"CasSharpness"
+#define OPT_Lut3DPath                      L"Lut3DPath"
 #define OPT_Upscaling                      L"Upscaling"
 #define OPT_Downscaling                    L"Downscaling"
 #define OPT_InterpolateAt50pct             L"InterpolateAt50pct"
@@ -262,6 +267,26 @@ CMpcVideoRenderer::CMpcVideoRenderer(LPUNKNOWN pUnk, HRESULT* phr)
 		}
 		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_SigmoidalUpscale, dw)) {
 			m_Sets.bSigmoidalUpscale = !!discard<int>(dw, 0, 0, 1);
+		}
+		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_AutoProfile, dw)) {
+			m_Sets.bAutoProfile = !!discard<int>(dw, 0, 0, 1);
+		}
+		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FilmGrainStrength, dw)) {
+			m_Sets.fFilmGrainStrength = discard<int>(dw, 0, 0, 50) * 0.001f;
+		}
+		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_AbSplitX, dw)) {
+			m_Sets.fAbSplitX = discard<int>(dw, 0, 0, 1000) * 0.001f;
+		}
+		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_CasSharpness, dw)) {
+			m_Sets.fCasSharpness = discard<int>(dw, 0, 0, 1000) * 0.001f;
+		}
+		{
+			ULONG nChars = MAX_PATH;
+			wchar_t buf[MAX_PATH] = {};
+			if (ERROR_SUCCESS == key.QueryStringValue(OPT_Lut3DPath, buf, &nChars)) {
+				buf[MAX_PATH - 1] = L'\0';
+				wcscpy_s(m_Sets.sLut3DPath, buf);
+			}
 		}
 		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_Upscaling, dw)) {
 			m_Sets.iUpscaling = discard<int>(dw, UPSCALE_CatmullRom, 0, UPSCALE_COUNT-1);
@@ -1404,6 +1429,11 @@ STDMETHODIMP CMpcVideoRenderer::SaveSettings()
 		key.SetDWORDValue(OPT_AntiRinging,         m_Sets.bAntiRinging);
 		key.SetDWORDValue(OPT_LinearDownscale,     m_Sets.bLinearDownscale);
 		key.SetDWORDValue(OPT_SigmoidalUpscale,    m_Sets.bSigmoidalUpscale);
+		key.SetDWORDValue(OPT_AutoProfile,         m_Sets.bAutoProfile);
+		key.SetDWORDValue(OPT_FilmGrainStrength,   static_cast<DWORD>(std::clamp(static_cast<int>(m_Sets.fFilmGrainStrength * 1000.0f + 0.5f), 0, 50)));
+		key.SetDWORDValue(OPT_AbSplitX,            static_cast<DWORD>(std::clamp(static_cast<int>(m_Sets.fAbSplitX * 1000.0f + 0.5f), 0, 1000)));
+		key.SetDWORDValue(OPT_CasSharpness,        static_cast<DWORD>(std::clamp(static_cast<int>(m_Sets.fCasSharpness * 1000.0f + 0.5f), 0, 1000)));
+		key.SetStringValue(OPT_Lut3DPath,          m_Sets.sLut3DPath);
 		key.SetDWORDValue(OPT_Upscaling,           m_Sets.iUpscaling);
 		key.SetDWORDValue(OPT_Downscaling,         m_Sets.iDownscaling);
 		key.SetDWORDValue(OPT_InterpolateAt50pct,  m_Sets.bInterpolateAt50pct);

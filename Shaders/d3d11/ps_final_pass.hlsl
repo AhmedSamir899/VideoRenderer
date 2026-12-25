@@ -1,5 +1,6 @@
 #include "../convert/dither.hlsl"
 #include "../convert/lut3d.hlsl"
+#include "../resize/cas.hlsl"
 
 #ifndef QUANTIZATION
     // 255 or 1023 (Maximum quantized integer value)
@@ -18,7 +19,8 @@ cbuffer PS_CONSTANTS : register(b0)
     float2 ditherCoordScale;
     float2 ditherOffset;
     float4 lutParams;    // x = (N-1)/N, y = 0.5/N, z = enabled (>0.5), w = reserved
-    float4 effectParams; // x = grainStrength (0 = off), y = abSplitX (0 = off, (0,1) = divider), zw = reserved
+    float4 effectParams; // x = grainStrength (0 = off), y = abSplitX (0 = off, (0,1) = divider), z = casSharpness (0 = off), w = reserved
+    float4 texParams;    // xy = 1 / texSize, zw = reserved
 };
 
 struct PS_INPUT
@@ -31,6 +33,10 @@ float4 main(PS_INPUT input) : SV_Target
 {
     float4 pixel = tex.Sample(samp, input.Tex);
     const bool showEnhanced = (effectParams.y <= 0.0) || (input.Tex.x >= effectParams.y);
+
+    if (showEnhanced && effectParams.z > 0.0) {
+        pixel.rgb = ApplyCAS(tex, samp, input.Tex, texParams.xy, effectParams.z);
+    }
 
     if (showEnhanced && lutParams.z > 0.5) {
         pixel.rgb = Apply3DLut(texLut3D, sampLut3D, pixel.rgb, lutParams.x, lutParams.y);
