@@ -3814,6 +3814,7 @@ HRESULT CDX11VideoProcessor::FinalPass(const Tex2D_t& Tex, ID3D11Texture2D* pRen
 	PS_FINAL_PASS_CONSTANTS constants = {
 		{ (float)Tex.desc.Width / dither_size, (float)Tex.desc.Height / dither_size },
 		{ 0.0f, 0.0f },
+		{ 0.0f, 0.0f, 0.0f, 0.0f },
 		{ 0.0f, 0.0f, 0.0f, 0.0f }
 	};
 	ComputeDitherR2Offset(m_SampleCounter, constants.ditherOffset[0], constants.ditherOffset[1]);

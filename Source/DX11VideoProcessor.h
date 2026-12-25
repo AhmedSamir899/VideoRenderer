@@ -79,7 +79,8 @@ private:
 	struct PS_FINAL_PASS_CONSTANTS {
 		float ditherCoordScale[2];
 		float ditherOffset[2];
-		float lutParams[4]; // x = (N-1)/N, y = 0.5/N, z = enabled, w = reserved
+		float lutParams[4];    // x = (N-1)/N, y = 0.5/N, z = enabled, w = reserved
+		float effectParams[4]; // x = grainStrength, y = abSplitX, zw = reserved
 	};
 	static_assert(sizeof(PS_FINAL_PASS_CONSTANTS) % 16 == 0);
 

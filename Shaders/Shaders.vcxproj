@@ -311,6 +311,9 @@
     <None Include="resize\anti_ringing.hlsl">
       <FileType>Document</FileType>
     </None>
+    <None Include="resize\cas.hlsl">
+      <FileType>Document</FileType>
+    </None>
     <None Include="resize\convolution_filters.hlsl">
       <FileType>Document</FileType>
     </None>

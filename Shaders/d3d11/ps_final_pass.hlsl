@@ -17,7 +17,8 @@ cbuffer PS_CONSTANTS : register(b0)
 {
     float2 ditherCoordScale;
     float2 ditherOffset;
-    float4 lutParams; // x = (N-1)/N, y = 0.5/N, z = enabled (>0.5), w = reserved
+    float4 lutParams;    // x = (N-1)/N, y = 0.5/N, z = enabled (>0.5), w = reserved
+    float4 effectParams; // x = grainStrength (0 = off), y = abSplitX (0 = off, (0,1) = divider), zw = reserved
 };
 
 struct PS_INPUT
@@ -29,7 +30,9 @@ struct PS_INPUT
 float4 main(PS_INPUT input) : SV_Target
 {
     float4 pixel = tex.Sample(samp, input.Tex);
-    if (lutParams.z > 0.5) {
+    const bool showEnhanced = (effectParams.y <= 0.0) || (input.Tex.x >= effectParams.y);
+
+    if (showEnhanced && lutParams.z > 0.5) {
         pixel.rgb = Apply3DLut(texLut3D, sampLut3D, pixel.rgb, lutParams.x, lutParams.y);
     }
 
@@ -46,8 +49,20 @@ float4 main(PS_INPUT input) : SV_Target
         texDither.Sample(sampDither, baseUv + DITHER_OFFSET_B2).r
     );
 
+    // Optional subtle film grain on enhanced side (luminance-masked so pure black/white stay clean)
+    if (showEnhanced && effectParams.x > 0.0) {
+        float luma = dot(pixel.rgb, float3(0.2126, 0.7152, 0.0722));
+        float mask = smoothstep(0.02, 0.12, luma) * (1.0 - smoothstep(0.88, 0.98, luma));
+        pixel.rgb = saturate(pixel.rgb + (r1 + r2 - 1.0) * effectParams.x * mask);
+    }
+
     pixel.rgb = ApplyTPDFDither(pixel.rgb, r1, r2, QUANTIZATION);
     pixel.a = floor(pixel.a * QUANTIZATION + r1.r) / QUANTIZATION;
+
+    // 1 px divider line when split-screen A/B comparison is enabled
+    if (effectParams.y > 0.0 && abs(input.Tex.x - effectParams.y) < 0.001) {
+        pixel.rgb = float3(1.0, 1.0, 1.0);
+    }
 
     return pixel;
 };
