@@ -193,6 +193,9 @@
     <None Include="convert\dither.hlsl">
       <Filter>convert</Filter>
     </None>
+    <None Include="convert\lut3d.hlsl">
+      <Filter>convert</Filter>
+    </None>
     <None Include="convert\oklab.hlsl">
       <Filter>convert</Filter>
     </None>

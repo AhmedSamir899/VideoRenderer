@@ -1744,6 +1744,7 @@ HRESULT CDX11VideoProcessor::SetDevice(ID3D11Device *pDevice, ID3D11DeviceContex
 
 	BufferDesc = { sizeof(FLOAT) * 4, D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
 	EXECUTE_ASSERT(S_OK == m_pDevice->CreateBuffer(&BufferDesc, nullptr, &m_pHalfOUtoInterlaceConstantBuffer));
+	BufferDesc = { sizeof(PS_FINAL_PASS_CONSTANTS), D3D11_USAGE_DYNAMIC, D3D11_BIND_CONSTANT_BUFFER, D3D11_CPU_ACCESS_WRITE, 0, 0 };
 	EXECUTE_ASSERT(S_OK == m_pDevice->CreateBuffer(&BufferDesc, nullptr, &m_pFinalPassConstantBuffer));
 
 	BufferDesc = { sizeof(PS_EXTSHADER_CONSTANTS), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0 };
@@ -3799,7 +3800,8 @@ HRESULT CDX11VideoProcessor::FinalPass(const Tex2D_t& Tex, ID3D11Texture2D* pRen
 
 	PS_FINAL_PASS_CONSTANTS constants = {
 		{ (float)Tex.desc.Width / dither_size, (float)Tex.desc.Height / dither_size },
-		{ 0.0f, 0.0f }
+		{ 0.0f, 0.0f },
+		{ 0.0f, 0.0f, 0.0f, 0.0f }
 	};
 	ComputeDitherR2Offset(m_SampleCounter, constants.ditherOffset[0], constants.ditherOffset[1]);
 	D3D11_MAPPED_SUBRESOURCE mr;

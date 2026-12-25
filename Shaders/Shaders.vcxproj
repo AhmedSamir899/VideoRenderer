@@ -302,6 +302,9 @@
     <None Include="convert\dither.hlsl">
       <FileType>Document</FileType>
     </None>
+    <None Include="convert\lut3d.hlsl">
+      <FileType>Document</FileType>
+    </None>
     <None Include="convert\oklab.hlsl">
       <FileType>Document</FileType>
     </None>

@@ -158,6 +158,9 @@
     <ClInclude Include="AutoProfile.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Lut3DLoader.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="FrameStats.h">
       <Filter>Header Files</Filter>
     </ClInclude>

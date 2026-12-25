@@ -35,6 +35,7 @@
 #include "FadeDetector.h"
 #include "EwaJincLut.h"
 #include "AutoProfile.h"
+#include "Lut3DLoader.h"
 
 #include <atomic>
 #include <vector>
@@ -77,6 +78,7 @@ private:
 	struct PS_FINAL_PASS_CONSTANTS {
 		float ditherCoordScale[2];
 		float ditherOffset[2];
+		float lutParams[4]; // x = (N-1)/N, y = 0.5/N, z = enabled, w = reserved
 	};
 	static_assert(sizeof(PS_FINAL_PASS_CONSTANTS) % 16 == 0);
 

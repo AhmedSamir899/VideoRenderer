@@ -1,4 +1,5 @@
 #include "../convert/dither.hlsl"
+#include "../convert/lut3d.hlsl"
 
 #ifndef QUANTIZATION
     // 255 or 1023 (Maximum quantized integer value)
@@ -7,13 +8,16 @@
 
 Texture2D tex : register(t0);
 Texture2D texDither : register(t1);
+Texture3D<float4> texLut3D : register(t2);
 SamplerState samp : register(s0);
 SamplerState sampDither : register(s1);
+SamplerState sampLut3D : register(s2);
 
 cbuffer PS_CONSTANTS : register(b0)
 {
     float2 ditherCoordScale;
     float2 ditherOffset;
+    float4 lutParams; // x = (N-1)/N, y = 0.5/N, z = enabled (>0.5), w = reserved
 };
 
 struct PS_INPUT
@@ -25,6 +29,10 @@ struct PS_INPUT
 float4 main(PS_INPUT input) : SV_Target
 {
     float4 pixel = tex.Sample(samp, input.Tex);
+    if (lutParams.z > 0.5) {
+        pixel.rgb = Apply3DLut(texLut3D, sampLut3D, pixel.rgb, lutParams.x, lutParams.y);
+    }
+
     float2 baseUv = input.Tex * ditherCoordScale + ditherOffset;
 
     float3 r1 = float3(

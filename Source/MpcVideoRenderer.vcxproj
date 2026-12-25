@@ -112,6 +112,7 @@
     <ClInclude Include="FadeDetector.h" />
     <ClInclude Include="EwaJincLut.h" />
     <ClInclude Include="AutoProfile.h" />
+    <ClInclude Include="Lut3DLoader.h" />
     <ClInclude Include="DX9Helper.h" />
     <ClInclude Include="DX9VideoProcessor.h" />
     <ClInclude Include="DXVA2VP.h" />
