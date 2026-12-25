@@ -39,6 +39,8 @@ static const ScalingShaderResId s_Upscaling9ResIDs[UPSCALE_COUNT] = {
 	{IDF_PS_9_INTERP_LANCZOS2_X,  IDF_PS_9_INTERP_LANCZOS2_Y,  L"Lanczos2"          },
 	{IDF_PS_9_INTERP_LANCZOS3_X,  IDF_PS_9_INTERP_LANCZOS3_Y,  L"Lanczos3"          },
 	{IDF_PS_9_INTERP_JINC2,       IDF_PS_9_INTERP_JINC2,       L"Jinc2m"            },
+	{IDF_PS_9_INTERP_JINC2,       IDF_PS_9_INTERP_JINC2,       L"EWA Jinc3 (Jinc2m)"},
+	{IDF_PS_9_INTERP_JINC2,       IDF_PS_9_INTERP_JINC2,       L"EWA Jinc3 Sharp (Jinc2m)"},
 };
 
 static const ScalingShaderResId s_Downscaling9ResIDs[DOWNSCALE_COUNT] = {
@@ -2332,7 +2334,7 @@ void CDX9VideoProcessor::UpdateUpscalingShaders()
 
 	if (m_iUpscaling != UPSCALE_Nearest) {
 		EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleX, s_Upscaling9ResIDs[m_iUpscaling].shaderX));
-		if (m_iUpscaling == UPSCALE_Jinc2) {
+		if (m_iUpscaling == UPSCALE_Jinc2 || m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp) {
 			m_pShaderUpscaleY = m_pShaderUpscaleX;
 		} else {
 			EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleY, s_Upscaling9ResIDs[m_iUpscaling].shaderY));

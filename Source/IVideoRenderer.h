@@ -74,6 +74,8 @@ enum :int {
 	UPSCALE_Lanczos2,
 	UPSCALE_Lanczos3,
 	UPSCALE_Jinc2,
+	UPSCALE_EwaJinc3,
+	UPSCALE_EwaJinc3Sharp,
 	UPSCALE_COUNT
 };
 

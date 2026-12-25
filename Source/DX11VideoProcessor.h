@@ -33,6 +33,7 @@
 #include "VideoProcessor.h"
 #include "SubPic/DX11SubPic.h"
 #include "FadeDetector.h"
+#include "EwaJincLut.h"
 
 #include <atomic>
 #include <vector>
@@ -79,6 +80,10 @@ private:
 	static_assert(sizeof(PS_FINAL_PASS_CONSTANTS) % 16 == 0);
 
 	CComPtr<ID3D11Buffer>         m_pFinalPassConstantBuffer;
+	CComPtr<ID3D11Texture2D>      m_pEwaJinc3Lut;
+	CComPtr<ID3D11ShaderResourceView> m_pEwaJinc3LutSRV;
+	CComPtr<ID3D11Texture2D>      m_pEwaJinc3SharpLut;
+	CComPtr<ID3D11ShaderResourceView> m_pEwaJinc3SharpLutSRV;
 
 	DXGI_SWAP_EFFECT              m_UsedSwapEffect = DXGI_SWAP_EFFECT_DISCARD;
 
@@ -470,6 +475,8 @@ private:
 	void UpdateUpscalingShaders();
 	void UpdateDownscalingShaders();
 	HRESULT UpdateConvertColorShader();
+	HRESULT EnsureEwaJinc3Luts();
+	void ReleaseEwaJinc3Luts();
 	void UpdateBitmapShader();
 
 	HRESULT D3D11VPPass(ID3D11Texture2D* pRenderTarget, const CRect& srcRect, const CRect& dstRect, const bool second);

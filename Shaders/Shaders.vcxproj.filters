@@ -75,6 +75,9 @@
     <FxCompile Include="d3d11\ps_interpolation_lanczos3.hlsl">
       <Filter>d3d11</Filter>
     </FxCompile>
+    <FxCompile Include="d3d11\ps_interpolation_ewajinc3.hlsl">
+      <Filter>d3d11</Filter>
+    </FxCompile>
     <FxCompile Include="d3d11\ps_convolution.hlsl">
       <Filter>d3d11</Filter>
     </FxCompile>

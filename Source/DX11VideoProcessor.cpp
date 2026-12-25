@@ -102,6 +102,8 @@ static const ScalingShaderResId s_Upscaling11ResIDs[UPSCALE_COUNT] = {
 	{IDF_PS_11_INTERP_LANCZOS2_X,  IDF_PS_11_INTERP_LANCZOS2_Y,  L"Lanczos2"          },
 	{IDF_PS_11_INTERP_LANCZOS3_X,  IDF_PS_11_INTERP_LANCZOS3_Y,  L"Lanczos3"          },
 	{IDF_PS_11_INTERP_JINC2,       IDF_PS_11_INTERP_JINC2,       L"Jinc2m"            },
+	{IDF_PS_11_INTERP_EWAJINC3,    IDF_PS_11_INTERP_EWAJINC3,    L"EWA Jinc3"         },
+	{IDF_PS_11_INTERP_EWAJINC3,    IDF_PS_11_INTERP_EWAJINC3,    L"EWA Jinc3 Sharp"   },
 };
 
 static const ScalingShaderResId s_Downscaling11ResIDs[DOWNSCALE_COUNT] = {
@@ -397,7 +399,20 @@ HRESULT CDX11VideoProcessor::TextureResizeShader(
 	VP.MinDepth = 0.0f;
 	VP.MaxDepth = 1.0f;
 
+	const bool useEwaLut = (pPixelShader == m_pShaderUpscaleX.p)
+		&& (m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp);
+	if (useEwaLut) {
+		ID3D11ShaderResourceView* pLutSRV = (m_iUpscaling == UPSCALE_EwaJinc3Sharp) ? m_pEwaJinc3SharpLutSRV.p : m_pEwaJinc3LutSRV.p;
+		m_pDeviceContext->PSSetShaderResources(1, 1, &pLutSRV);
+		m_pDeviceContext->PSSetSamplers(1, 1, &m_pSamplerLinear.p);
+	}
+
 	TextureBlt11(m_pDeviceContext, pRenderTargetView, VP, m_pVSimpleInputLayout, m_pVS_Simple, pPixelShader, Tex.pShaderResource, m_pSamplerPoint, m_pResizeShaderConstantBuffer, m_pVertexBuffer);
+
+	if (useEwaLut) {
+		ID3D11ShaderResourceView* pNullSRV = nullptr;
+		m_pDeviceContext->PSSetShaderResources(1, 1, &pNullSRV);
+	}
 
 	return hr;
 }
@@ -803,6 +818,7 @@ void CDX11VideoProcessor::ReleaseDevice()
 	m_pResizeShaderConstantBuffer.Release();
 	m_pHalfOUtoInterlaceConstantBuffer.Release();
 	m_pFinalPassConstantBuffer.Release();
+	ReleaseEwaJinc3Luts();
 
 	if (m_pDeviceContext) {
 		// need ClearState() (see ReleaseVP()) and Flush() for ID3D11DeviceContext when using DXGI_SWAP_EFFECT_DISCARD in Windows 8/8.1
@@ -3372,17 +3388,82 @@ void CDX11VideoProcessor::UpdatePostScaleTexures()
 	//UpdateStatsPostProc();
 }
 
+void CDX11VideoProcessor::ReleaseEwaJinc3Luts()
+{
+	m_pEwaJinc3LutSRV.Release();
+	m_pEwaJinc3Lut.Release();
+	m_pEwaJinc3SharpLutSRV.Release();
+	m_pEwaJinc3SharpLut.Release();
+}
+
+HRESULT CDX11VideoProcessor::EnsureEwaJinc3Luts()
+{
+	if (m_pEwaJinc3LutSRV && m_pEwaJinc3SharpLutSRV) {
+		return S_OK;
+	}
+	if (!m_pDevice) {
+		return E_POINTER;
+	}
+
+	auto createLut = [this](double blur, CComPtr<ID3D11Texture2D>& outTex, CComPtr<ID3D11ShaderResourceView>& outSRV) -> HRESULT {
+		const std::vector<float> data = EwaJinc::BuildLut(blur, EwaJinc::LUT_SIZE);
+		D3D11_TEXTURE2D_DESC desc = {};
+		desc.Width = EwaJinc::LUT_SIZE;
+		desc.Height = 1;
+		desc.MipLevels = 1;
+		desc.ArraySize = 1;
+		desc.Format = DXGI_FORMAT_R32_FLOAT;
+		desc.SampleDesc.Count = 1;
+		desc.Usage = D3D11_USAGE_IMMUTABLE;
+		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+		D3D11_SUBRESOURCE_DATA initData = {};
+		initData.pSysMem = data.data();
+		initData.SysMemPitch = static_cast<UINT>(data.size() * sizeof(float));
+
+		HRESULT hr = m_pDevice->CreateTexture2D(&desc, &initData, &outTex);
+		if (FAILED(hr)) {
+			return hr;
+		}
+		hr = m_pDevice->CreateShaderResourceView(outTex, nullptr, &outSRV);
+		if (FAILED(hr)) {
+			outTex.Release();
+		}
+		return hr;
+	};
+
+	HRESULT hr = createLut(EwaJinc::BLUR_LANCZOS, m_pEwaJinc3Lut, m_pEwaJinc3LutSRV);
+	if (SUCCEEDED(hr)) {
+		hr = createLut(EwaJinc::BLUR_LANCZOSSHARP, m_pEwaJinc3SharpLut, m_pEwaJinc3SharpLutSRV);
+	}
+	if (FAILED(hr)) {
+		ReleaseEwaJinc3Luts();
+	}
+	return hr;
+}
+
 void CDX11VideoProcessor::UpdateUpscalingShaders()
 {
 	m_pShaderUpscaleX.Release();
 	m_pShaderUpscaleY.Release();
 
 	if (m_iUpscaling != UPSCALE_Nearest) {
-		EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleX, s_Upscaling11ResIDs[m_iUpscaling].shaderX));
-		if (m_iUpscaling == UPSCALE_Jinc2) {
-			m_pShaderUpscaleY = m_pShaderUpscaleX;
+		if (m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp) {
+			if (SUCCEEDED(EnsureEwaJinc3Luts())
+				&& SUCCEEDED(CreatePShaderFromResource(&m_pShaderUpscaleX, s_Upscaling11ResIDs[m_iUpscaling].shaderX))) {
+				m_pShaderUpscaleY = m_pShaderUpscaleX;
+			} else {
+				// Graceful fallback to Jinc2m if LUT or shader creation fails
+				EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleX, IDF_PS_11_INTERP_JINC2));
+				m_pShaderUpscaleY = m_pShaderUpscaleX;
+			}
 		} else {
-			EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleY, s_Upscaling11ResIDs[m_iUpscaling].shaderY));
+			EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleX, s_Upscaling11ResIDs[m_iUpscaling].shaderX));
+			if (m_iUpscaling == UPSCALE_Jinc2) {
+				m_pShaderUpscaleY = m_pShaderUpscaleX;
+			} else {
+				EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleY, s_Upscaling11ResIDs[m_iUpscaling].shaderY));
+			}
 		}
 	}
 

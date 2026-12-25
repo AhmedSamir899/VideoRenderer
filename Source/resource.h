@@ -81,6 +81,7 @@
 #define IDF_PS_11_INTERP_LANCZOS3_X     846
 #define IDF_PS_11_INTERP_LANCZOS3_Y     847
 #define IDF_PS_11_INTERP_JINC2          848
+#define IDF_PS_11_INTERP_EWAJINC3       849
 #define IDF_PS_11_CONVOL_BOX_X          850
 #define IDF_PS_11_CONVOL_BOX_Y          851
 #define IDF_PS_11_CONVOL_BILINEAR_X     852
