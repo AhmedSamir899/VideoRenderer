@@ -1327,6 +1327,7 @@ HRESULT CDX9VideoProcessor::ProcessSample(IMediaSample* pSample)
 	rtEnd = rtStart + rtFrameDur;
 
 	m_rtStart = rtStart;
+	m_SampleCounter++;
 	CRefTime rtClock(rtStart);
 
 	HRESULT hr = CopySample(pSample);
@@ -2888,8 +2889,11 @@ HRESULT CDX9VideoProcessor::FinalPass(IDirect3DTexture9* pTexture, IDirect3DSurf
 	hr = m_pD3DDevEx->SetTexture(1, m_TexDither.pTexture);
 
 	// Set constants
+	float ditherOffsetX = 0.0f;
+	float ditherOffsetY = 0.0f;
+	ComputeDitherR2Offset(m_SampleCounter, ditherOffsetX, ditherOffsetY);
 	float fConstData[][4] = {
-		{w / dither_size, h / dither_size, 0.0f, 0.0f}
+		{ w / dither_size, h / dither_size, ditherOffsetX, ditherOffsetY }
 	};
 	hr = m_pD3DDevEx->SetPixelShaderConstantF(0, (float*)fConstData, std::size(fConstData));
 

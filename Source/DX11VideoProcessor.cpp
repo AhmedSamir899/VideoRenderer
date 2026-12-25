@@ -1470,7 +1470,11 @@ void CDX11VideoProcessor::UpdateTexParams(int cdepth)
 {
 	switch (m_iTexFormat) {
 	case TEXFMT_AUTOINT:
-		m_InternalTexFmt = (cdepth > 8 || m_bVPUseRTXVideoHDR) ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+		if (NeedsHighPrecisionInternalTex()) {
+			m_InternalTexFmt = DXGI_FORMAT_R16G16B16A16_FLOAT;
+		} else {
+			m_InternalTexFmt = (cdepth > 8 || m_bVPUseRTXVideoHDR) ? DXGI_FORMAT_R10G10B10A2_UNORM : DXGI_FORMAT_B8G8R8A8_UNORM;
+		}
 		break;
 	case TEXFMT_8INT:    m_InternalTexFmt = DXGI_FORMAT_B8G8R8A8_UNORM;     break;
 	case TEXFMT_10INT:   m_InternalTexFmt = DXGI_FORMAT_R10G10B10A2_UNORM;  break;
@@ -2228,8 +2232,6 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	m_pHDR10ToneMappingConstants.Release();
 	m_pDoViDynamicConstants.Release();
 
-	UpdateTexParams(FmtParams.CDepth);
-
 	if (m_bHdrAllowSwitchDisplay && m_srcVideoTransferFunction != m_srcExFmt.VideoTransferFunction) {
 		auto ret = HandleHDRToggle();
 		if (!ret && ((m_bHdrPassthrough || m_bHdrLocalToneMapping) && m_bHdrPassthroughSupport && SourceIsHDR10orHLG() && !m_pDXGISwapChain4)) {
@@ -2240,6 +2242,8 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 			Init(m_hWnd, false);
 		}
 	}
+
+	UpdateTexParams(FmtParams.CDepth);
 
 	if (Preferred10BitOutput() && m_SwapChainFmt == DXGI_FORMAT_B8G8R8A8_UNORM) {
 		ReleaseSwapChain();
@@ -3641,7 +3645,11 @@ HRESULT CDX11VideoProcessor::FinalPass(const Tex2D_t& Tex, ID3D11Texture2D* pRen
 		return hr;
 	}
 
-	const FLOAT constants[4] = { (float)Tex.desc.Width / dither_size, (float)Tex.desc.Height / dither_size, 0, 0 };
+	PS_FINAL_PASS_CONSTANTS constants = {
+		{ (float)Tex.desc.Width / dither_size, (float)Tex.desc.Height / dither_size },
+		{ 0.0f, 0.0f }
+	};
+	ComputeDitherR2Offset(m_SampleCounter, constants.ditherOffset[0], constants.ditherOffset[1]);
 	D3D11_MAPPED_SUBRESOURCE mr;
 	hr = m_pDeviceContext->Map(m_pFinalPassConstantBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mr);
 	if (FAILED(hr)) {

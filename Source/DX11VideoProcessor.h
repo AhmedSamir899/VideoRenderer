@@ -61,6 +61,13 @@ private:
 	CComPtr<ID3D11Buffer>         m_pVertexBuffer;
 	CComPtr<ID3D11Buffer>         m_pResizeShaderConstantBuffer;
 	CComPtr<ID3D11Buffer>         m_pHalfOUtoInterlaceConstantBuffer;
+	// must match cbuffer PS_CONSTANTS in ps_final_pass.hlsl (16-byte packed)
+	struct PS_FINAL_PASS_CONSTANTS {
+		float ditherCoordScale[2];
+		float ditherOffset[2];
+	};
+	static_assert(sizeof(PS_FINAL_PASS_CONSTANTS) % 16 == 0);
+
 	CComPtr<ID3D11Buffer>         m_pFinalPassConstantBuffer;
 
 	DXGI_SWAP_EFFECT              m_UsedSwapEffect = DXGI_SWAP_EFFECT_DISCARD;
@@ -368,6 +375,10 @@ private:
 	bool NeedsShaderVPForFeatures() const {
 		return (m_iSaturationMode >= SATMODE_LinearLight || m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0)
 			&& !IsHdrEncodedOutput();
+	}
+	bool NeedsHighPrecisionInternalTex() const {
+		return NeedsShaderVPForFeatures()
+			|| (m_bConvertToSdr && !IsHdrPassthroughActive() && SourceIsHDR10orHLG());
 	}
 
 	bool HandleHDRToggle();

@@ -64,6 +64,7 @@ private:
 	Tex_t m_TexResize;         // for intermediate result of two-pass resize
 	CTexRing m_TexsPostScale;
 	Tex_t m_TexDither;
+	UINT m_SampleCounter = 0; // counts decoded frames so paused redraws keep identical dither noise
 
 	CComPtr<IDirect3DPixelShader9> m_pPSCorrection;
 	const wchar_t* m_strCorrection = nullptr;

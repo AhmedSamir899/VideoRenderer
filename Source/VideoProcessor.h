@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <evr9.h>
 #include <IMediaSideData.h>
 #include "DisplayConfig.h"
@@ -213,6 +214,12 @@ protected:
 	UINT m_MaxDisplayLuminance = 0;
 
 	CVideoProcessor(CMpcVideoRenderer* pFilter) : m_pFilter(pFilter) {}
+
+	static void ComputeDitherR2Offset(UINT frameIndex, float& outX, float& outY) {
+		// Plastic-constant R2 low-discrepancy sequence (computed in double to avoid float drift)
+		outX = static_cast<float>(std::fmod(frameIndex * 0.7548776662466927, 1.0));
+		outY = static_cast<float>(std::fmod(frameIndex * 0.5698402909980532, 1.0));
+	}
 
 	bool m_bPGSSubtitles = false;
 
