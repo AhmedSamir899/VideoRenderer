@@ -990,7 +990,7 @@ float CDX11VideoProcessor::GetSdrToneMappingPeak() const
 
 // Tuning of the per-frame peak measurement
 constexpr UINT  kHdrHistBins       = 1024;    // must match HIST_BINS in cs_hdr_hist.hlsl and cs_hdr_resolve.hlsl
-constexpr float kHdrPeakFraction   = 1.0e-4f; // share of pixels that may be brighter than the reported peak
+constexpr float kHdrPeakFraction   = 5.0e-5f; // 99.995% percentile: rejects single-pixel sparkles
 constexpr float kHdrReleaseSeconds = 1.0f;    // time for the peak to relax towards a lower measurement, with no window
 constexpr float kHdrSceneCutPQ     = 0.10f;   // a change larger than this (in PQ) is taken as a scene change
 constexpr float kHdrNoSceneCutPQ   = 2.0f;    // more than any change in mean PQ can be: the window never restarts
@@ -1164,6 +1164,19 @@ HRESULT CDX11VideoProcessor::MeasureHdrPeak(const Tex2D_t& tex, const CRect& rec
 			if (!active.IsRectEmpty()) {
 				r = active;
 			}
+		}
+	}
+	else if (m_ActiveAreaDetector.Current().IsFull() == false && !r.IsRectEmpty()) {
+		const auto aa = m_ActiveAreaDetector.Current();
+		CRect active(
+			r.left + MulDiv(static_cast<int>(aa.left), r.Width(), CActiveAreaDetector::WIDTH),
+			r.top + MulDiv(static_cast<int>(aa.top), r.Height(), CActiveAreaDetector::HEIGHT),
+			r.left + MulDiv(static_cast<int>(aa.right), r.Width(), CActiveAreaDetector::WIDTH),
+			r.top + MulDiv(static_cast<int>(aa.bottom), r.Height(), CActiveAreaDetector::HEIGHT)
+		);
+		active.IntersectRect(active, r);
+		if (!active.IsRectEmpty()) {
+			r = active;
 		}
 	}
 	if (r.IsRectEmpty()) {
@@ -3916,6 +3929,7 @@ void CDX11VideoProcessor::ResetFadeDetection()
 	m_FadeMapFails  = 0;
 	m_FadeSampleId  = UINT_MAX;
 	m_FadeDetector.Reset();
+	m_ActiveAreaDetector.Reset();
 }
 
 void CDX11VideoProcessor::UpdateFadeDetection(Tex2D_t* pInputTexture, const CRect& srcRect, const double rateScale)
@@ -3985,6 +3999,7 @@ void CDX11VideoProcessor::UpdateFadeDetection(Tex2D_t* pInputTexture, const CRec
 		m_FadeDetector.BreakSequence();
 		if (++m_FadeMapFails >= 6) {
 			m_FadeDetector.Reset();
+	m_ActiveAreaDetector.Reset();
 			m_FadeMapFails = 0;
 		}
 		return;
@@ -4001,6 +4016,7 @@ void CDX11VideoProcessor::UpdateFadeDetection(Tex2D_t* pInputTexture, const CRec
 	}
 	m_pDeviceContext->Unmap(m_pFadeStaging[m_FadeFrame % 3], 0);
 
+	m_ActiveAreaDetector.Update(m_FadeLuma.data());
 	m_FadeDetector.Update(m_FadeLuma.data(), rateScale);
 }
 

@@ -110,6 +110,7 @@
     <ClInclude Include="DX11Helper.h" />
     <ClInclude Include="DX11VideoProcessor.h" />
     <ClInclude Include="FadeDetector.h" />
+    <ClInclude Include="ActiveAreaDetector.h" />
     <ClInclude Include="EwaJincLut.h" />
     <ClInclude Include="AutoProfile.h" />
     <ClInclude Include="Lut3DLoader.h" />

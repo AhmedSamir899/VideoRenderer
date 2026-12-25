@@ -33,6 +33,7 @@
 #include "VideoProcessor.h"
 #include "SubPic/DX11SubPic.h"
 #include "FadeDetector.h"
+#include "ActiveAreaDetector.h"
 #include "EwaJincLut.h"
 #include "AutoProfile.h"
 #include "Lut3DLoader.h"
@@ -106,6 +107,7 @@ private:
 	UINT m_SampleCounter  = 0;          // counts the decoded frames that were received
 	UINT m_FadeSampleId   = UINT_MAX;   // the frame the fade detection has seen last: a redraw of it is not a new frame
 	CFadeDetector m_FadeDetector;
+	CActiveAreaDetector m_ActiveAreaDetector;
 
 	// GPU time of the fade detection and debanding passes, measured only while the statistics are shown
 	CComPtr<ID3D11Query> m_pQDisjoint[4];
