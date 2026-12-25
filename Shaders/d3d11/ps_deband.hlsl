@@ -72,7 +72,8 @@ float4 main(PS_INPUT input) : SV_Target
 	float n0 = rand01(state);
 	float n1 = rand01(state);
 	float n2 = rand01(state);
-	color += (float3(n0, n1, n2) - 0.5) * grain;
+	// the noise never pushes a value out of 0..1; values that were already outside are kept
+	color = clamp(color + (float3(n0, n1, n2) - 0.5) * grain, min(color, 0.0), max(color, 1.0));
 
 	return float4(color, src.a);
 }

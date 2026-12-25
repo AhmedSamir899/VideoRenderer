@@ -865,7 +865,14 @@ HRESULT CDX11VideoProcessor::CreatePShaderFromResource(ID3D11PixelShader** ppPix
 void CDX11VideoProcessor::SetShaderConvertColorParams()
 {
 	mp_cmat cmatrix;
-	float linearSaturation = (m_iSaturationMode >= SATMODE_LinearLight) ? DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) : 1.0f;
+	// HDR that stays PQ/HLG encoded is not handled by the linear-light shader code, so there the
+	// saturation stays in the matrix. Must match the conditions in GetShaderConvertColor().
+	const bool passthrough = m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping);
+	const bool sdrOut = m_bConvertToSdr && !passthrough;
+	const bool hdrOut = !sdrOut && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
+		|| (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG && (passthrough || m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020)));
+	const bool shaderSat = m_iSaturationMode >= SATMODE_LinearLight && !hdrOut;
+	float linearSaturation = shaderSat ? DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) : 1.0f;
 
 	if (m_Dovi.bValid) {
 		const float brightness = DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Brightness) / 255;
@@ -893,7 +900,7 @@ void CDX11VideoProcessor::SetShaderConvertColorParams()
 		csp_params.contrast   = DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Contrast);
 		csp_params.hue        = DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Hue) / 180 * acos(-1);
 		csp_params.saturation = DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation);
-		if (m_iSaturationMode >= SATMODE_LinearLight) {
+		if (shaderSat) {
 			// applied in the shader in linear light instead of in the YUV->RGB matrix
 			csp_params.saturation = 1.0f;
 		}
@@ -3348,6 +3355,8 @@ HRESULT CDX11VideoProcessor::UpdateConvertColorShader()
 	m_pPSConvertColorDeint.Release();
 	ID3DBlob* pShaderCode = nullptr;
 
+	SetShaderConvertColorParams(); // depends on the same settings as the shader
+
 	int convertType = (m_bConvertToSdr && !(m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping))) ? SHADER_CONVERT_TO_SDR
 		: (m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping) && m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG) ? SHADER_CONVERT_TO_PQ
 		: SHADER_CONVERT_NONE;
@@ -3844,9 +3853,9 @@ void CDX11VideoProcessor::StartDebandTimer()
 	if (!m_pQDisjoint[m_QueryWrite]) {
 		for (UINT i = 0; i < std::size(m_pQDisjoint); i++) {
 			D3D11_QUERY_DESC qd = { D3D11_QUERY_TIMESTAMP_DISJOINT, 0 };
-			if (FAILED(m_pDevice->CreateQuery(&qd, &m_pQDisjoint[i]))) { return; }
+			if (FAILED(m_pDevice->CreateQuery(&qd, &m_pQDisjoint[i]))) { ReleaseDebandTimer(); return; }
 			qd.Query = D3D11_QUERY_TIMESTAMP;
-			if (FAILED(m_pDevice->CreateQuery(&qd, &m_pQStart[i])) || FAILED(m_pDevice->CreateQuery(&qd, &m_pQEnd[i]))) { return; }
+			if (FAILED(m_pDevice->CreateQuery(&qd, &m_pQStart[i])) || FAILED(m_pDevice->CreateQuery(&qd, &m_pQEnd[i]))) { ReleaseDebandTimer(); return; }
 		}
 	}
 
@@ -3939,7 +3948,7 @@ HRESULT CDX11VideoProcessor::DebandPass(Tex2D_t*& pInputTexture, const CRect& sr
 		preset.threshold,
 		preset.radius,
 		grain,
-		m_DebandFrame++,
+		m_SampleCounter, // a redraw of the same frame keeps the same noise
 		preset.iterations,
 		{ 0, 0, 0 }
 	};
@@ -4605,7 +4614,11 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 
 	if (config.iSaturationMode != m_iSaturationMode) {
 		m_iSaturationMode = config.iSaturationMode;
-		changeVP = true; // the linear-light mode needs the shader video processor
+		if (m_Dovi.bValid) {
+			changeConvertShader = true; // already on the shader video processor, changeVP is ignored for Dolby Vision
+		} else {
+			changeVP = true; // the linear-light mode needs the shader video processor
+		}
 	}
 
 	// the debanding needs the shader video processor, so switching it on or off re-initialises the media type

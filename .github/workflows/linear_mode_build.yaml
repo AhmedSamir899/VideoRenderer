@@ -1,18 +1,10 @@
 name: Build & Release Fork
 
+# Release builds only: ordinary pushes are already built by main.yml
 on:
   push:
-    branches:
-      - linear_mode_claude
-      - master
     tags:
       - 'v*'
-    paths-ignore:
-      - '**.txt'
-      - '**.md'
-      - '**.cmd'
-      - '**.vcxproj.filters'
-  pull_request:
   workflow_dispatch:
     inputs:
       create_release:

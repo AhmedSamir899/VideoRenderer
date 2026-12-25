@@ -111,7 +111,6 @@ private:
 	CComPtr<ID3D11Buffer>      m_pDebandConstants;
 	CComPtr<ID3D11PixelShader> m_pPSFadeDown;
 	CComPtr<ID3D11Buffer>      m_pFadeConstants;
-	UINT m_DebandFrame = 0;
 
 	// per-frame measurement of the content peak, for the HDR to SDR conversion and local tone mapping
 	CComPtr<ID3D11ComputeShader>        m_pCSHdrHist;

@@ -277,7 +277,7 @@ HRESULT CVRMainPPage::OnActivate()
 
 	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Legacy (Y'CbCr)");
 	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Linear light");
-	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Linear light (clip, madVR-like)");
+	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Linear (clip)");
 
 	SendDlgItemMessageW(IDC_COMBO_DEBAND, CB_ADDSTRING, 0, (LPARAM)L"Off");
 	SendDlgItemMessageW(IDC_COMBO_DEBAND, CB_ADDSTRING, 0, (LPARAM)L"Low");

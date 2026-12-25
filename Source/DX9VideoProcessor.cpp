@@ -868,7 +868,13 @@ HRESULT CDX9VideoProcessor::CreatePShaderFromResource(IDirect3DPixelShader9** pp
 void CDX9VideoProcessor::SetShaderConvertColorParams()
 {
 	mp_cmat cmatrix;
-	float linearSaturation = (m_iSaturationMode >= SATMODE_LinearLight) ? DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) : 1.0f;
+	// HDR that stays PQ/HLG encoded is not handled by the linear-light shader code, so there the
+	// saturation stays in the matrix. Must match the conditions in GetShaderConvertColor().
+	const bool sdrOut = m_bConvertToSdr;
+	const bool hdrOut = !sdrOut && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
+		|| (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG && m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020));
+	const bool shaderSat = m_iSaturationMode >= SATMODE_LinearLight && !hdrOut;
+	float linearSaturation = shaderSat ? DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) : 1.0f;
 
 	if (m_Dovi.bValid) {
 		const float brightness = DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Brightness) / 255;
@@ -896,7 +902,7 @@ void CDX9VideoProcessor::SetShaderConvertColorParams()
 		csp_params.contrast = DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Contrast);
 		csp_params.hue = DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Hue) / 180 * acos(-1);
 		csp_params.saturation = DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation);
-		if (m_iSaturationMode >= SATMODE_LinearLight) {
+		if (shaderSat) {
 			// applied in the shader in linear light instead of in the YUV->RGB matrix
 			csp_params.saturation = 1.0f;
 		}
@@ -2029,7 +2035,11 @@ void CDX9VideoProcessor::Configure(const Settings_t& config)
 
 	if (config.iSaturationMode != m_iSaturationMode) {
 		m_iSaturationMode = config.iSaturationMode;
-		changeVP = true; // the linear-light mode needs the shader video processor
+		if (m_Dovi.bValid) {
+			changeConvertShader = true; // already on the shader video processor, changeVP is ignored for Dolby Vision
+		} else {
+			changeVP = true; // the linear-light mode needs the shader video processor
+		}
 	}
 
 	if (config.iChromaScaling != m_iChromaScaling) {
@@ -2337,6 +2347,8 @@ HRESULT CDX9VideoProcessor::UpdateConvertColorShader()
 	HRESULT hr = S_OK;
 
 	if (m_TexSrcVideo.pTexture) {
+		SetShaderConvertColorParams(); // depends on the same settings as the shader
+
 		int convertType = m_bConvertToSdr ? SHADER_CONVERT_TO_SDR : SHADER_CONVERT_NONE;
 
 		MediaSideDataDOVIMetadata* pDOVIMetadata = m_Dovi.bValid ? &m_Dovi.msd : nullptr;
