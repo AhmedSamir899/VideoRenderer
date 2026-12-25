@@ -3825,6 +3825,7 @@ void CDX11VideoProcessor::UpdateFadeDetection(Tex2D_t* pInputTexture, const CRec
 		m_FadeDetector.BreakSequence();
 		if (++m_FadeMapFails >= 6) {
 			m_FadeDetector.Reset();
+			m_FadeMapFails = 0;
 		}
 		return;
 	}

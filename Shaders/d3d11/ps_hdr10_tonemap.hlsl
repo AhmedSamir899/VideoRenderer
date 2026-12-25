@@ -159,7 +159,10 @@ float3 ST209410Tonemap(float3 color)
 	float src_knee = (maxFALL > 0.0f) ? src_avg : lerp(src_min, src_max, def_knee);
 	src_knee = clamp(src_knee, src_knee_min, src_knee_max);
 
-	float target = (src_knee - src_min) / (src_max - src_min);
+	const float denom = src_max - src_min;
+	if (abs(denom) < 1e-6f)
+		return color;
+	float target = (src_knee - src_min) / denom;
 	float adapted = lerp(dst_min, dst_max, target);
 
 	float tuning = 1.0f - pl_smoothstep(max_knee, def_knee, target) * pl_smoothstep(min_knee, def_knee, target);
@@ -194,7 +197,10 @@ float3 ST209410Tonemap(float3 color)
 	float coef1 = m10 * y1 + m11 * y2 + m12 * y3;
 	float coef2 = m20 * y1 + m21 * y2 + m22 * y3;
 
-	float k = 1.0f / (x3 * y3 * (x1 - x2) + x2 * y2 * (x3 - x1) + x1 * y1 * (x2 - x3));
+	const float det = x3 * y3 * (x1 - x2) + x2 * y2 * (x3 - x1) + x1 * y1 * (x2 - x3);
+	if (abs(det) < 1e-6f)
+		return color;
+	float k = 1.0f / det;
 
 	float c1 = k * coef0;
 	float c2 = k * coef1;
@@ -270,13 +276,13 @@ float4 DolbyVisionTrims(float4 color)
 {
 	color = LinearToST2084(color, 10000.0f);
 
-	color = pow((color * TrimSlope) + TrimOffset, TrimPower);
+	color = pow(max((color * TrimSlope) + TrimOffset, 0.0f), TrimPower);
 
 	color.rgb = max(color.rgb, 0.00001);
 
 	float Y = 0.2627f * color.r + 0.6780f * color.g + 0.0593f * color.b;
 
-	color = color * pow((1.0 + ChromaWeight) * color / Y, SaturationGain);
+	color = color * pow(max((1.0f + ChromaWeight) * color / Y, 0.0f), SaturationGain);
 
 	color = ST2084ToLinear(color, 10000.0f);
 

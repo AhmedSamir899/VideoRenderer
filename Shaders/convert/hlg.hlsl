@@ -15,6 +15,6 @@ inline float3 HLGtoLinear(float3 rgb)
     rgb = inverse_HLG(rgb);
     float3 ootf_2020 = float3(0.2627, 0.6780, 0.0593);
     float ootf_ys = dot(ootf_2020, rgb);
-    rgb *= 1000.0f * pow(ootf_ys, 0.2f);
+    rgb *= ootf_ys > 0.0f ? 1000.0f * pow(ootf_ys, 0.2f) : 0.0f;
     return rgb;
 }
