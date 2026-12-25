@@ -1987,53 +1987,62 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 		m_currentSwapChainColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
 		if (bHdrOutput) {
 			hr2 = m_pDXGISwapChain1->QueryInterface(IID_PPV_ARGS(&m_pDXGISwapChain4));
+		}
 
-			if (m_pDXGIFactory1) {
-				[&] {
-					const auto hMonitor = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
+		if (m_pDXGIFactory1) {
+			[&] {
+				const auto hMonitor = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
 
-					CComPtr<IDXGIAdapter1> pDXGIAdapter;
-					for (UINT i = 0; m_pDXGIFactory1->EnumAdapters1(i, &pDXGIAdapter) != DXGI_ERROR_NOT_FOUND; ++i) {
-						CComPtr<IDXGIOutput> pDXGIOutput;
-						for (UINT j = 0; pDXGIAdapter->EnumOutputs(j, &pDXGIOutput) != DXGI_ERROR_NOT_FOUND; ++j) {
-							DXGI_OUTPUT_DESC desc;
-							if (SUCCEEDED(pDXGIOutput->GetDesc(&desc)) && desc.Monitor == hMonitor) {
-								CComPtr<IDXGIOutput6> pDXGIOutput6;
-								if (SUCCEEDED(pDXGIOutput->QueryInterface(IID_PPV_ARGS(&pDXGIOutput6)))) {
-									DXGI_OUTPUT_DESC1 desc;
-									if (SUCCEEDED(pDXGIOutput6->GetDesc1(&desc))) {
-										m_DisplayProfile.hdrEnabled = bHdrOutput;
-										m_DisplayProfile.acmEnabled = m_bACMEnabled;
-										m_DisplayProfile.hasLuminanceRange = true;
-										m_DisplayProfile.bitsPerColor = static_cast<int>(desc.BitsPerColor);
-										m_DisplayProfile.minLuminanceNits = desc.MinLuminance;
-										m_DisplayProfile.maxLuminanceNits = AutoProfile::SanitizeHdrMaxNits(desc.MaxLuminance);
-										m_DisplayProfile.maxFullFrameNits = desc.MaxFullFrameLuminance;
-										m_DisplayProfile.primaries = {
-											desc.RedPrimary[0], desc.RedPrimary[1],
-											desc.GreenPrimary[0], desc.GreenPrimary[1],
-											desc.BluePrimary[0], desc.BluePrimary[1],
-											desc.WhitePoint[0], desc.WhitePoint[1]
-										};
+				CComPtr<IDXGIAdapter1> pDXGIAdapter;
+				for (UINT i = 0; m_pDXGIFactory1->EnumAdapters1(i, &pDXGIAdapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+					CComPtr<IDXGIOutput> pDXGIOutput;
+					for (UINT j = 0; pDXGIAdapter->EnumOutputs(j, &pDXGIOutput) != DXGI_ERROR_NOT_FOUND; ++j) {
+						DXGI_OUTPUT_DESC desc;
+						if (SUCCEEDED(pDXGIOutput->GetDesc(&desc)) && desc.Monitor == hMonitor) {
+							CComPtr<IDXGIOutput6> pDXGIOutput6;
+							if (SUCCEEDED(pDXGIOutput->QueryInterface(IID_PPV_ARGS(&pDXGIOutput6)))) {
+								DXGI_OUTPUT_DESC1 desc1Out;
+								if (SUCCEEDED(pDXGIOutput6->GetDesc1(&desc1Out))) {
+									m_DisplayProfile.hdrEnabled = bHdrOutput;
+									m_DisplayProfile.acmEnabled = m_bACMEnabled;
+									m_DisplayProfile.hasLuminanceRange = true;
+									m_DisplayProfile.bitsPerColor = static_cast<int>(desc1Out.BitsPerColor);
+									m_DisplayProfile.minLuminanceNits = desc1Out.MinLuminance;
+									m_DisplayProfile.maxLuminanceNits = bHdrOutput
+										? AutoProfile::SanitizeHdrMaxNits(desc1Out.MaxLuminance)
+										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxLuminance, 300.0f, 80.0f, 1000.0f);
+									m_DisplayProfile.maxFullFrameNits = bHdrOutput
+										? desc1Out.MaxFullFrameLuminance
+										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxFullFrameLuminance, 300.0f, 80.0f, 1000.0f);
+									m_DisplayProfile.primaries = {
+										desc1Out.RedPrimary[0], desc1Out.RedPrimary[1],
+										desc1Out.GreenPrimary[0], desc1Out.GreenPrimary[1],
+										desc1Out.BluePrimary[0], desc1Out.BluePrimary[1],
+										desc1Out.WhitePoint[0], desc1Out.WhitePoint[1]
+									};
+									if (bHdrOutput) {
 										auto MaxLuminance = static_cast<UINT>(m_DisplayProfile.maxLuminanceNits);
 										if (MaxLuminance != m_MaxDisplayLuminance) {
 											m_MaxDisplayLuminance = MaxLuminance;
 											m_pFilter->UpdateDisplayInfo();
 										}
+									} else {
+										m_MaxDisplayLuminance = 0;
 									}
 								}
-
-								return;
 							}
 
-							pDXGIOutput.Release();
+							UpdateAutoProfile();
+							return;
 						}
 
-						pDXGIAdapter.Release();
+						pDXGIOutput.Release();
 					}
 
-				}();
-			}
+					pDXGIAdapter.Release();
+				}
+
+			}();
 		}
 	}
 
@@ -2897,7 +2906,7 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 				}
 
 				// Level 2
-				float display_pq = LinearNitsToPq(m_iHdrDisplayMaxNits);
+				float display_pq = LinearNitsToPq(EffectiveHdrMaxNits());
 				int lower_index = -1, upper_index = -1;
 				float closest_lower_dist = 1.0f, closest_upper_dist = 1.0f;
 				bool level2Present = false;
@@ -5425,7 +5434,7 @@ void CDX11VideoProcessor::UpdateStatsStatic()
 					if (m_bHdrLocalMeasureActive) {
 						m_strStatsHDR.append(L", measured");
 					}
-					m_strStatsHDR.append(std::format(L"\n Display Max Nits: {} nits", m_iHdrDisplayMaxNits));
+					m_strStatsHDR.append(std::format(L"\n Display Max Nits: {} nits", EffectiveHdrMaxNits()));
 				}
 				if (m_bVPUseRTXVideoHDR) {
 					m_strStatsHDR.append(L", RTX Video HDR*");

@@ -137,22 +137,35 @@ float3 BT2390Tonemap(float3 color)
 
 	// Calculate BT.2390 Knee Start (KS) point
 	float KS = max(0.0f, 1.5f * target_PQ - 0.5f * maxCLL_PQ);
-	if (E1 <= KS)
-		return color;
+	float3 rgb = max(color, 0.0f);
+	if (E1 > KS)
+	{
+		float T = saturate((E1 - KS) / max(1e-6f, maxCLL_PQ - KS));
+		float T2 = T * T;
+		float T3 = T2 * T;
+		float E2 = (2.0f * T3 - 3.0f * T2 + 1.0f) * KS +
+		           (T3 - 2.0f * T2 + T) * (maxCLL_PQ - KS) +
+		           (-2.0f * T3 + 3.0f * T2) * target_PQ;
 
-	float T = saturate((E1 - KS) / max(1e-6f, maxCLL_PQ - KS));
-	float T2 = T * T;
-	float T3 = T2 * T;
-	float E2 = (2.0f * T3 - 3.0f * T2 + 1.0f) * KS +
-	           (T3 - 2.0f * T2 + T) * (maxCLL_PQ - KS) +
-	           (-2.0f * T3 + 3.0f * T2) * target_PQ;
+		// Scale chroma proportionally as highlight intensity compresses
+		float chromaScale = min(E2 / E1, 1.0f);
+		ictcp.x = E2;
+		ictcp.yz *= chromaScale;
+		rgb = max(ICTCP_to_RGB(ictcp), 0.0f);
+	}
 
-	// Scale chroma proportionally as highlight intensity compresses
-	float chromaScale = min(E2 / E1, 1.0f);
-	ictcp.x = E2;
-	ictcp.yz *= chromaScale;
+	// Enforce max(R, G, B) <= displayMaxNits unconditionally (even when ICtCp I <= KS for pure blue)
+	// by desaturating toward rolled-off neutral luminance without hard channel-clipping hue shifts.
+	float m = max(rgb.r, max(rgb.g, rgb.b));
+	if (m > displayMaxNits)
+	{
+		float Y_out = min(0.2627f * rgb.r + 0.6780f * rgb.g + 0.0593f * rgb.b, displayMaxNits);
+		float denom = m - Y_out;
+		float t = (denom > 1e-6f) ? saturate((displayMaxNits - Y_out) / denom) : 0.0f;
+		rgb = lerp(float3(Y_out, Y_out, Y_out), rgb, t);
+	}
 
-	return max(ICTCP_to_RGB(ictcp), 0.0f);
+	return rgb;
 }
 
 float pl_smoothstep(float edge0, float edge1, float x)
@@ -263,19 +276,15 @@ float3 ApplyL2Trim(float3 linearRGB)
 
 float4 DolbyVisionTrims(float4 color)
 {
-	color = LinearToST2084(color, 10000.0f);
+	float4 pq = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f);
+	float3 rgb = pow(max((pq.rgb * TrimSlope) + TrimOffset, 0.0f), TrimPower);
+	rgb = max(rgb, 0.00001f);
 
-	color = pow(max((color * TrimSlope) + TrimOffset, 0.0f), TrimPower);
+	float Y = 0.2627f * rgb.r + 0.6780f * rgb.g + 0.0593f * rgb.b;
+	rgb = rgb * pow(max((1.0f + ChromaWeight) * rgb / Y, 0.0f), SaturationGain);
 
-	color.rgb = max(color.rgb, 0.00001);
-
-	float Y = 0.2627f * color.r + 0.6780f * color.g + 0.0593f * color.b;
-
-	color = color * pow(max((1.0f + ChromaWeight) * color / Y, 0.0f), SaturationGain);
-
-	color = ST2084ToLinear(color, 10000.0f);
-
-	return color;
+	rgb = ST2084ToLinear(float4(rgb, 1.0f), 10000.0f).rgb;
+	return float4(rgb, color.a);
 }
 
 float4 main(PS_INPUT input) : SV_Target

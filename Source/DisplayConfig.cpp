@@ -113,6 +113,41 @@ static float QueryDisplaySdrWhiteLevel(LUID adapterId, UINT32 targetId)
 	return 80.0f;
 }
 
+using PFN_GetColorDirectoryW = BOOL(WINAPI*)(PCWSTR, PWSTR, PDWORD);
+
+static std::wstring ResolveColorProfilePath(const wchar_t* pName, PFN_GetColorDirectoryW pfnGetColorDir)
+{
+	if (!pName || !*pName) {
+		return {};
+	}
+	std::wstring path(pName);
+	// Already absolute (drive path like C:\... or UNC path \\...)
+	if ((path.size() >= 3 && path[1] == L':' && (path[2] == L'\\' || path[2] == L'/'))
+		|| (path.size() >= 2 && path[0] == L'\\' && path[1] == L'\\')) {
+		return path;
+	}
+	if (!pfnGetColorDir) {
+		return path;
+	}
+	DWORD dirChars = 0;
+	pfnGetColorDir(nullptr, nullptr, &dirChars);
+	if (dirChars == 0) {
+		return path;
+	}
+	std::wstring dir(dirChars, L'\0');
+	if (!pfnGetColorDir(nullptr, dir.data(), &dirChars)) {
+		return path;
+	}
+	// Strip trailing null(s) returned by GetColorDirectoryW
+	while (!dir.empty() && dir.back() == L'\0') {
+		dir.pop_back();
+	}
+	if (!dir.empty() && dir.back() != L'\\' && dir.back() != L'/') {
+		dir.push_back(L'\\');
+	}
+	return dir + path;
+}
+
 // Dynamically queries Windows 10 20348+ / Windows 11 ColorProfileGetDisplayDefault from mscms.dll.
 // Never falls back to legacy GetICMProfileW or WcsGetDefaultColorProfile.
 static void QueryDisplayColorProfiles(LUID adapterId, UINT32 sourceId, std::wstring& outSdr, std::wstring& outHdr)
@@ -128,15 +163,17 @@ static void QueryDisplayColorProfiles(LUID adapterId, UINT32 sourceId, std::wstr
 	using PFN_ColorProfileGetDisplayDefault = HRESULT(WINAPI*)(WCS_PROFILE_MANAGEMENT_SCOPE, LUID, UINT32, COLORPROFILETYPE, COLORPROFILESUBTYPE, LPWSTR*);
 	auto pfn = reinterpret_cast<PFN_ColorProfileGetDisplayDefault>(
 		GetProcAddress(hMscms, "ColorProfileGetDisplayDefault"));
+	auto pfnGetColorDir = reinterpret_cast<PFN_GetColorDirectoryW>(
+		GetProcAddress(hMscms, "GetColorDirectoryW"));
 	if (pfn) {
 		LPWSTR pPath = nullptr;
 		if (SUCCEEDED(pfn(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, adapterId, sourceId, CPT_ICC, CPST_STANDARD_DISPLAY_COLOR_MODE, &pPath)) && pPath) {
-			outSdr = pPath;
+			outSdr = ResolveColorProfilePath(pPath, pfnGetColorDir);
 			LocalFree(pPath);
 		}
 		pPath = nullptr;
 		if (SUCCEEDED(pfn(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, adapterId, sourceId, CPT_ICC, CPST_EXTENDED_DISPLAY_COLOR_MODE, &pPath)) && pPath) {
-			outHdr = pPath;
+			outHdr = ResolveColorProfilePath(pPath, pfnGetColorDir);
 			LocalFree(pPath);
 		}
 	}

@@ -68,6 +68,7 @@ namespace AutoProfile {
 		bool  hasValidIcc         = false;
 		bool  iccHasMhc2Conflict  = false;
 		bool  hasLuminanceRange   = false; // true when minLuminanceNits/maxLuminanceNits came from DXGI_OUTPUT_DESC1
+		bool  hasGamutMapMatrix   = false; // true only when a real source->disp.primaries 3x3 matrix is wired
 		int   bitsPerColor        = 8;
 		float minLuminanceNits    = 0.1f;
 		float maxLuminanceNits    = 300.0f;
@@ -101,8 +102,13 @@ namespace AutoProfile {
 		bool          useSigmoidalUp     = false;
 		bool          useAntiRinging     = false;
 		float         effectiveMaxNits   = 1000.0f;
-		float         effectiveSdrWhite  = 80.0f;
+		float         effectiveSdrWhite  = 80.0f; // reserved for future SDR-in-HDR / OSD luminance scaling
 	};
+
+	inline float SanitizeFiniteClamp(float v, float fallback, float lo, float hi)
+	{
+		return std::isfinite(v) ? std::clamp(v, lo, hi) : fallback;
+	}
 
 	// Safe EDID peak luminance fallback when HDR is active and EDID reports bogus values.
 	inline float SanitizeHdrMaxNits(float reportedMaxNits, float fallbackNits = 1000.0f)
@@ -127,7 +133,7 @@ namespace AutoProfile {
 		const GpuProfile_t& gpu)
 	{
 		ResolvedPipeline_t out;
-		out.effectiveSdrWhite = std::clamp(disp.sdrWhiteNits, 80.0f, 480.0f);
+		out.effectiveSdrWhite = SanitizeFiniteClamp(disp.sdrWhiteNits, 80.0f, 80.0f, 480.0f);
 
 		// Anti-double-color-management matrix: strictly mutually exclusive paths.
 		if (disp.hdrEnabled) {
@@ -135,18 +141,19 @@ namespace AutoProfile {
 			out.effectiveMaxNits = SanitizeHdrMaxNits(disp.maxLuminanceNits);
 		} else if (disp.acmEnabled) {
 			out.colorMgmt = ColorMgmtMode::OsAcmManaged;
-			out.effectiveMaxNits = std::clamp(disp.maxLuminanceNits, 80.0f, 1000.0f);
+			out.effectiveMaxNits = SanitizeFiniteClamp(disp.maxLuminanceNits, 300.0f, 80.0f, 1000.0f);
 		} else if (disp.hasValidIcc && !disp.iccHasMhc2Conflict) {
 			out.colorMgmt = ColorMgmtMode::Icc3dLut;
 			out.useIccLut = true;
-			out.effectiveMaxNits = std::clamp(disp.maxLuminanceNits, 80.0f, 1000.0f);
+			out.effectiveMaxNits = SanitizeFiniteClamp(disp.maxLuminanceNits, 300.0f, 80.0f, 1000.0f);
 		} else if (IsWideGamutPrimaries(disp.primaries)) {
 			out.colorMgmt = ColorMgmtMode::WideGamutOklab;
-			out.useOklabGamut = true;
-			out.effectiveMaxNits = std::clamp(disp.maxLuminanceNits, 80.0f, 1000.0f);
+			// Do not claim/force Oklab (disabling D3D11VP & forcing RGBA16F) until a real gamut matrix exists.
+			out.useOklabGamut = disp.hasGamutMapMatrix;
+			out.effectiveMaxNits = SanitizeFiniteClamp(disp.maxLuminanceNits, 300.0f, 80.0f, 1000.0f);
 		} else {
 			out.colorMgmt = ColorMgmtMode::None;
-			out.effectiveMaxNits = std::clamp(disp.maxLuminanceNits, 80.0f, 1000.0f);
+			out.effectiveMaxNits = SanitizeFiniteClamp(disp.maxLuminanceNits, 300.0f, 80.0f, 1000.0f);
 		}
 
 		// Target gamma: BT.1886 for OLED / very low black floor (including true 0.0 nits when known).

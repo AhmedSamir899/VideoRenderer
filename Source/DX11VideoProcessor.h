@@ -412,6 +412,9 @@ private:
 			|| (tf == MFVideoTransFunc_HLG && (passthrough || m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020)));
 	}
 	bool NeedsShaderVPForFeatures() const {
+		if (m_bAutoProfile && m_ResolvedProfile.useD3D11VP) {
+			return false;
+		}
 		return (EffectiveSaturationMode() >= SATMODE_LinearLight || m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0)
 			&& !IsHdrEncodedOutput();
 	}
