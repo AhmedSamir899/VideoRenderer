@@ -87,6 +87,51 @@ double GetRefreshRate(const wchar_t* displayName)
 	return 0.0;
 }
 
+static float QueryDisplaySdrWhiteLevel(LUID adapterId, UINT32 targetId)
+{
+	DISPLAYCONFIG_SDR_WHITE_LEVEL sdrWhite = {
+		{ DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL, sizeof(sdrWhite), adapterId, targetId },
+		0
+	};
+	if (DisplayConfigGetDeviceInfo(&sdrWhite.header) == ERROR_SUCCESS && sdrWhite.SDRWhiteLevel > 0) {
+		return (static_cast<float>(sdrWhite.SDRWhiteLevel) / 1000.0f) * 80.0f;
+	}
+	return 80.0f;
+}
+
+// Dynamically queries Windows 10 20348+ / Windows 11 ColorProfileGetDisplayDefault from mscms.dll.
+// Never falls back to legacy GetICMProfileW or WcsGetDefaultColorProfile.
+static void QueryDisplayColorProfiles(LUID adapterId, UINT32 sourceId, std::wstring& outSdr, std::wstring& outHdr)
+{
+	outSdr.clear();
+	outHdr.clear();
+
+	HMODULE hMscms = LoadLibraryW(L"mscms.dll");
+	if (!hMscms) {
+		return;
+	}
+
+	using PFN_ColorProfileGetDisplayDefault = HRESULT(WINAPI*)(int, LUID, UINT32, int, int, LPWSTR*);
+	auto pfn = reinterpret_cast<PFN_ColorProfileGetDisplayDefault>(
+		GetProcAddress(hMscms, "ColorProfileGetDisplayDefault"));
+	if (pfn) {
+		// WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER = 1, CPT_ICC = 0
+		// CPST_STANDARD_DISPLAY_COLOR_MODE = 11, CPST_EXTENDED_DISPLAY_COLOR_MODE = 12
+		LPWSTR pPath = nullptr;
+		if (SUCCEEDED(pfn(1, adapterId, sourceId, 0, 11, &pPath)) && pPath) {
+			outSdr = pPath;
+			LocalFree(pPath);
+		}
+		pPath = nullptr;
+		if (SUCCEEDED(pfn(1, adapterId, sourceId, 0, 12, &pPath)) && pPath) {
+			outHdr = pPath;
+			LocalFree(pPath);
+		}
+	}
+
+	FreeLibrary(hMscms);
+}
+
 static bool is_valid_refresh_rate(const DISPLAYCONFIG_RATIONAL& rr)
 {
 	// DisplayConfig sometimes reports a rate of 1 when the rate is not known
@@ -177,6 +222,9 @@ bool GetDisplayConfig(const wchar_t* displayName, DisplayConfig_t& displayConfig
 					}
 
 					displayConfig.outputTechnology = path.targetInfo.outputTechnology;
+					displayConfig.sdrWhiteNits = QueryDisplaySdrWhiteLevel(path.targetInfo.adapterId, path.targetInfo.id);
+					QueryDisplayColorProfiles(path.sourceInfo.adapterId, path.sourceInfo.id,
+						displayConfig.sdrColorProfilePath, displayConfig.hdrColorProfilePath);
 					memcpy(displayConfig.displayName, source.viewGdiDeviceName, sizeof(displayConfig.displayName));
 
 					DISPLAYCONFIG_TARGET_DEVICE_NAME name= {

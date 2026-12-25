@@ -105,6 +105,9 @@ struct DisplayConfig_t {
 	UINT32 width;
 	UINT32 height;
 	UINT32 bitsPerChannel;
+	float sdrWhiteNits;
+	std::wstring sdrColorProfilePath;
+	std::wstring hdrColorProfilePath;
 	DISPLAYCONFIG_COLOR_ENCODING colorEncoding;
 	DISPLAYCONFIG_RATIONAL refreshRate;
 	DISPLAYCONFIG_SCANLINE_ORDERING scanLineOrdering;

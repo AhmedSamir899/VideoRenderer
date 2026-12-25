@@ -34,6 +34,7 @@
 #include "SubPic/DX11SubPic.h"
 #include "FadeDetector.h"
 #include "EwaJincLut.h"
+#include "AutoProfile.h"
 
 #include <atomic>
 #include <vector>
@@ -325,6 +326,8 @@ private:
 	} m_DoviExtensionMetadata;
 
 	HMONITOR m_lastFullscreenHMonitor = nullptr;
+	AutoProfile::DisplayProfile_t m_DisplayProfile;
+	AutoProfile::CGpuFrameGovernor m_GpuGovernor;
 
 	D3DCOLOR m_dwStatsTextColor = D3DCOLOR_XRGB(255, 255, 255);
 

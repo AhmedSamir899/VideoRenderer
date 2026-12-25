@@ -1953,7 +1953,19 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 								if (SUCCEEDED(pDXGIOutput->QueryInterface(IID_PPV_ARGS(&pDXGIOutput6)))) {
 									DXGI_OUTPUT_DESC1 desc;
 									if (SUCCEEDED(pDXGIOutput6->GetDesc1(&desc))) {
-										auto MaxLuminance = static_cast<UINT>(desc.MaxLuminance);
+										m_DisplayProfile.hdrEnabled = bHdrOutput;
+										m_DisplayProfile.acmEnabled = m_bACMEnabled;
+										m_DisplayProfile.bitsPerColor = static_cast<int>(desc.BitsPerColor);
+										m_DisplayProfile.minLuminanceNits = desc.MinLuminance;
+										m_DisplayProfile.maxLuminanceNits = AutoProfile::SanitizeHdrMaxNits(desc.MaxLuminance);
+										m_DisplayProfile.maxFullFrameNits = desc.MaxFullFrameLuminance;
+										m_DisplayProfile.primaries = {
+											desc.RedPrimary[0], desc.RedPrimary[1],
+											desc.GreenPrimary[0], desc.GreenPrimary[1],
+											desc.BluePrimary[0], desc.BluePrimary[1],
+											desc.WhitePoint[0], desc.WhitePoint[1]
+										};
+										auto MaxLuminance = static_cast<UINT>(m_DisplayProfile.maxLuminanceNits);
 										if (MaxLuminance != m_MaxDisplayLuminance) {
 											m_MaxDisplayLuminance = MaxLuminance;
 											m_pFilter->UpdateDisplayInfo();
