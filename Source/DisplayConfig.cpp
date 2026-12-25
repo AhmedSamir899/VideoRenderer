@@ -19,7 +19,21 @@
  */
 
 #include "stdafx.h"
+#include <icm.h>
 #include "DisplayConfig.h"
+
+#ifndef WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER
+#define WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER static_cast<WCS_PROFILE_MANAGEMENT_SCOPE>(1)
+#endif
+#ifndef CPT_ICC
+#define CPT_ICC static_cast<COLORPROFILETYPE>(0)
+#endif
+#ifndef CPST_STANDARD_DISPLAY_COLOR_MODE
+#define CPST_STANDARD_DISPLAY_COLOR_MODE static_cast<COLORPROFILESUBTYPE>(7)
+#endif
+#ifndef CPST_EXTENDED_DISPLAY_COLOR_MODE
+#define CPST_EXTENDED_DISPLAY_COLOR_MODE static_cast<COLORPROFILESUBTYPE>(8)
+#endif
 
 double get_refresh_rate(const DISPLAYCONFIG_PATH_INFO& path, DISPLAYCONFIG_MODE_INFO* modes)
 {
@@ -111,19 +125,17 @@ static void QueryDisplayColorProfiles(LUID adapterId, UINT32 sourceId, std::wstr
 		return;
 	}
 
-	using PFN_ColorProfileGetDisplayDefault = HRESULT(WINAPI*)(int, LUID, UINT32, int, int, LPWSTR*);
+	using PFN_ColorProfileGetDisplayDefault = HRESULT(WINAPI*)(WCS_PROFILE_MANAGEMENT_SCOPE, LUID, UINT32, COLORPROFILETYPE, COLORPROFILESUBTYPE, LPWSTR*);
 	auto pfn = reinterpret_cast<PFN_ColorProfileGetDisplayDefault>(
 		GetProcAddress(hMscms, "ColorProfileGetDisplayDefault"));
 	if (pfn) {
-		// WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER = 1, CPT_ICC = 0
-		// CPST_STANDARD_DISPLAY_COLOR_MODE = 11, CPST_EXTENDED_DISPLAY_COLOR_MODE = 12
 		LPWSTR pPath = nullptr;
-		if (SUCCEEDED(pfn(1, adapterId, sourceId, 0, 11, &pPath)) && pPath) {
+		if (SUCCEEDED(pfn(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, adapterId, sourceId, CPT_ICC, CPST_STANDARD_DISPLAY_COLOR_MODE, &pPath)) && pPath) {
 			outSdr = pPath;
 			LocalFree(pPath);
 		}
 		pPath = nullptr;
-		if (SUCCEEDED(pfn(1, adapterId, sourceId, 0, 12, &pPath)) && pPath) {
+		if (SUCCEEDED(pfn(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, adapterId, sourceId, CPT_ICC, CPST_EXTENDED_DISPLAY_COLOR_MODE, &pPath)) && pPath) {
 			outHdr = pPath;
 			LocalFree(pPath);
 		}

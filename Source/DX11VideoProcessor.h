@@ -56,6 +56,7 @@ private:
 	CComPtr<ID3D11DeviceContext1> m_pDeviceContext;
 	CComPtr<ID3D11SamplerState>   m_pSamplerPoint;
 	CComPtr<ID3D11SamplerState>   m_pSamplerLinear;
+	CComPtr<ID3D11SamplerState>   m_pSamplerLinearClamp;
 	CComPtr<ID3D11SamplerState>   m_pSamplerDither;
 	CComPtr<ID3D11BlendState>     m_pAlphaBlendState;
 	CComPtr<ID3D11VertexShader>   m_pVS_Simple;

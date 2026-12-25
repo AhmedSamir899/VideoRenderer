@@ -28,11 +28,13 @@
 // and relaxes immediately when content reappears inside previously detected bars (e.g. IMAX switch).
 class CActiveAreaDetector {
 public:
-	static constexpr unsigned WIDTH        = 128;
-	static constexpr unsigned HEIGHT       = 72;
-	static constexpr float    BAR_THRESH   = 0.015f; // peak luma below this counts as a black bar row/col
-	static constexpr float    MIN_FRAC     = 0.45f;  // refuse to crop below 45% of width or height
-	static constexpr int      AGREE_FRAMES = 8;
+	static constexpr unsigned WIDTH          = 128;
+	static constexpr unsigned HEIGHT         = 72;
+	static constexpr float    BAR_THRESH     = 0.015f; // peak luma below this counts as a black bar pixel
+	static constexpr float    MIN_FRAC       = 0.45f;  // refuse to crop below 45% of width or height
+	static constexpr unsigned MIN_NOISE_PX   = 2;      // require >=2 pixels above BAR_THRESH per row/col
+	static constexpr float    LINE_NOISE_PCT = 0.015f; // or >1.5% of row/col length (whichever is larger)
+	static constexpr int      AGREE_FRAMES   = 8;
 
 	struct Rect_t {
 		unsigned left   = 0;
@@ -61,14 +63,22 @@ public:
 			return m_active;
 		}
 
-		// Find tightest bounding rect of pixels >= BAR_THRESH
-		unsigned top = 0;
-		while (top < HEIGHT) {
-			bool nonBlack = false;
+		// Require >=2 pixels (or >1.5% of row/col length) above BAR_THRESH so single-pixel dust/grain
+		// inside a letterbox bar does not falsely reset a valid crop.
+		const unsigned rowNeed = std::max(MIN_NOISE_PX, static_cast<unsigned>(WIDTH * LINE_NOISE_PCT + 0.999f));
+		auto isRowNonBlack = [&](unsigned y) {
+			unsigned count = 0;
 			for (unsigned x = 0; x < WIDTH; x++) {
-				if (luma[size_t(top) * WIDTH + x] >= BAR_THRESH) { nonBlack = true; break; }
+				if (luma[size_t(y) * WIDTH + x] >= BAR_THRESH && ++count >= rowNeed) {
+					return true;
+				}
 			}
-			if (nonBlack) break;
+			return false;
+		};
+
+		// Find tightest bounding rect of non-black rows/columns
+		unsigned top = 0;
+		while (top < HEIGHT && !isRowNonBlack(top)) {
 			top++;
 		}
 		if (top >= HEIGHT) {
@@ -77,32 +87,29 @@ public:
 		}
 
 		unsigned bottom = HEIGHT;
-		while (bottom > top) {
-			bool nonBlack = false;
-			for (unsigned x = 0; x < WIDTH; x++) {
-				if (luma[size_t(bottom - 1) * WIDTH + x] >= BAR_THRESH) { nonBlack = true; break; }
-			}
-			if (nonBlack) break;
+		while (bottom > top && !isRowNonBlack(bottom - 1)) {
 			bottom--;
 		}
 
-		unsigned left = 0;
-		while (left < WIDTH) {
-			bool nonBlack = false;
+		const unsigned colLen = bottom - top;
+		const unsigned colNeed = std::max(MIN_NOISE_PX, static_cast<unsigned>(colLen * LINE_NOISE_PCT + 0.999f));
+		auto isColNonBlack = [&](unsigned x) {
+			unsigned count = 0;
 			for (unsigned y = top; y < bottom; y++) {
-				if (luma[size_t(y) * WIDTH + left] >= BAR_THRESH) { nonBlack = true; break; }
+				if (luma[size_t(y) * WIDTH + x] >= BAR_THRESH && ++count >= colNeed) {
+					return true;
+				}
 			}
-			if (nonBlack) break;
+			return false;
+		};
+
+		unsigned left = 0;
+		while (left < WIDTH && !isColNonBlack(left)) {
 			left++;
 		}
 
 		unsigned right = WIDTH;
-		while (right > left) {
-			bool nonBlack = false;
-			for (unsigned y = top; y < bottom; y++) {
-				if (luma[size_t(y) * WIDTH + (right - 1)] >= BAR_THRESH) { nonBlack = true; break; }
-			}
-			if (nonBlack) break;
+		while (right > left && !isColNonBlack(right - 1)) {
 			right--;
 		}
 

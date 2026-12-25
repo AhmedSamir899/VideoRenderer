@@ -67,6 +67,7 @@ namespace AutoProfile {
 		bool  acmEnabled          = false;
 		bool  hasValidIcc         = false;
 		bool  iccHasMhc2Conflict  = false;
+		bool  hasLuminanceRange   = false; // true when minLuminanceNits/maxLuminanceNits came from DXGI_OUTPUT_DESC1
 		int   bitsPerColor        = 8;
 		float minLuminanceNits    = 0.1f;
 		float maxLuminanceNits    = 300.0f;
@@ -148,8 +149,11 @@ namespace AutoProfile {
 			out.effectiveMaxNits = std::clamp(disp.maxLuminanceNits, 80.0f, 1000.0f);
 		}
 
-		// Target gamma: BT.1886 for OLED / very low black floor, Gamma 2.2 for standard LCD.
-		out.targetGamma = (disp.minLuminanceNits > 0.0f && disp.minLuminanceNits < 0.05f)
+		// Target gamma: BT.1886 for OLED / very low black floor (including true 0.0 nits when known).
+		const bool isLowBlackFloor = disp.hasLuminanceRange
+			? (disp.minLuminanceNits >= 0.0f && disp.minLuminanceNits < 0.05f)
+			: (disp.minLuminanceNits > 0.0f && disp.minLuminanceNits < 0.05f);
+		out.targetGamma = isLowBlackFloor
 			? TargetGamma::Bt1886
 			: TargetGamma::Gamma22;
 
@@ -169,8 +173,12 @@ namespace AutoProfile {
 		out.useD3D11VP = gpu.supportsD3D11VP && hdrEncodedOut;
 
 		// High precision & scaling-space features only on non-HDR-encoded paths and tier >= 1.
+		// Keep 8-bit SDR 1:1 bypass at 8-bit unless ICC/Oklab color management requires float.
 		const bool canUseHighQuality = !hdrEncodedOut && gpu.qualityTier >= 1;
-		out.useHighPrecision   = canUseHighQuality || isHdrContent || content.bitDepth > 8 || disp.bitsPerColor >= 10;
+		const bool isSdr8BitBypass = (out.scaleMode == AutoScaleMode::Bypass)
+			&& !isHdrContent && content.bitDepth <= 8 && disp.bitsPerColor <= 8
+			&& !out.useIccLut && !out.useOklabGamut;
+		out.useHighPrecision   = !isSdr8BitBypass && (canUseHighQuality || isHdrContent || content.bitDepth > 8 || disp.bitsPerColor >= 10);
 		out.useAntiRinging     = (out.scaleMode != AutoScaleMode::Bypass) && gpu.qualityTier >= 1;
 		out.useLinearDownscale = canUseHighQuality && (out.scaleMode == AutoScaleMode::Downscale);
 		out.useSigmoidalUp     = canUseHighQuality && (out.scaleMode == AutoScaleMode::Upscale);

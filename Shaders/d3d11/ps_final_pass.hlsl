@@ -50,10 +50,22 @@ float4 main(PS_INPUT input) : SV_Target
     );
 
     // Optional subtle film grain on enhanced side (luminance-masked so pure black/white stay clean)
+    // Sampled at decorrelated prime offsets so grain does not correlate with ApplyTPDFDither().
     if (showEnhanced && effectParams.x > 0.0) {
+        float2 grainUv = baseUv + float2(7.0, 13.0) / 32.0;
+        float3 g1 = float3(
+            texDither.Sample(sampDither, grainUv).r,
+            texDither.Sample(sampDither, grainUv + float2(11.0, 3.0) / 32.0).r,
+            texDither.Sample(sampDither, grainUv + float2(17.0, 23.0) / 32.0).r
+        );
+        float3 g2 = float3(
+            texDither.Sample(sampDither, grainUv + float2(29.0, 5.0) / 32.0).r,
+            texDither.Sample(sampDither, grainUv + float2(3.0, 19.0) / 32.0).r,
+            texDither.Sample(sampDither, grainUv + float2(13.0, 29.0) / 32.0).r
+        );
         float luma = dot(pixel.rgb, float3(0.2126, 0.7152, 0.0722));
         float mask = smoothstep(0.02, 0.12, luma) * (1.0 - smoothstep(0.88, 0.98, luma));
-        pixel.rgb = saturate(pixel.rgb + (r1 + r2 - 1.0) * effectParams.x * mask);
+        pixel.rgb = saturate(pixel.rgb + (g1 + g2 - 1.0) * effectParams.x * mask);
     }
 
     pixel.rgb = ApplyTPDFDither(pixel.rgb, r1, r2, QUANTIZATION);

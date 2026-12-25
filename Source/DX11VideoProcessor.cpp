@@ -404,7 +404,7 @@ HRESULT CDX11VideoProcessor::TextureResizeShader(
 	if (useEwaLut) {
 		ID3D11ShaderResourceView* pLutSRV = (m_iUpscaling == UPSCALE_EwaJinc3Sharp) ? m_pEwaJinc3SharpLutSRV.p : m_pEwaJinc3LutSRV.p;
 		m_pDeviceContext->PSSetShaderResources(1, 1, &pLutSRV);
-		m_pDeviceContext->PSSetSamplers(1, 1, &m_pSamplerLinear.p);
+		m_pDeviceContext->PSSetSamplers(1, 1, &m_pSamplerLinearClamp.p);
 	}
 
 	TextureBlt11(m_pDeviceContext, pRenderTargetView, VP, m_pVSimpleInputLayout, m_pVS_Simple, pPixelShader, Tex.pShaderResource, m_pSamplerPoint, m_pResizeShaderConstantBuffer, m_pVertexBuffer);
@@ -807,6 +807,7 @@ void CDX11VideoProcessor::ReleaseDevice()
 	m_pPS_BitmapToFrame.Release();
 	m_pSamplerPoint.Release();
 	m_pSamplerLinear.Release();
+	m_pSamplerLinearClamp.Release();
 	m_pSamplerDither.Release();
 	m_pAlphaBlendState.Release();
 
@@ -1714,6 +1715,9 @@ HRESULT CDX11VideoProcessor::SetDevice(ID3D11Device *pDevice, ID3D11DeviceContex
 	SampDesc.Filter = D3D11_FILTER_MIN_POINT_MAG_LINEAR_MIP_POINT; // linear interpolation for magnification
 	EXECUTE_ASSERT(S_OK == m_pDevice->CreateSamplerState(&SampDesc, &m_pSamplerLinear));
 
+	SampDesc.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT; // linear min/mag clamp for 1D/3D LUTs
+	EXECUTE_ASSERT(S_OK == m_pDevice->CreateSamplerState(&SampDesc, &m_pSamplerLinearClamp));
+
 	SampDesc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
 	SampDesc.AddressU = D3D11_TEXTURE_ADDRESS_WRAP;
 	SampDesc.AddressV = D3D11_TEXTURE_ADDRESS_WRAP;
@@ -1969,6 +1973,7 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 									if (SUCCEEDED(pDXGIOutput6->GetDesc1(&desc))) {
 										m_DisplayProfile.hdrEnabled = bHdrOutput;
 										m_DisplayProfile.acmEnabled = m_bACMEnabled;
+										m_DisplayProfile.hasLuminanceRange = true;
 										m_DisplayProfile.bitsPerColor = static_cast<int>(desc.BitsPerColor);
 										m_DisplayProfile.minLuminanceNits = desc.MinLuminance;
 										m_DisplayProfile.maxLuminanceNits = AutoProfile::SanitizeHdrMaxNits(desc.MaxLuminance);
@@ -4191,6 +4196,28 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		pInputTexture = &m_TexSrcVideo;
 	}
 
+	const bool needActiveArea = (m_bSdrMeasureActive || m_bHdrLocalMeasureActive)
+		&& !(m_Dovi.bValid && m_DoviExtensionMetadata.L5.present);
+	const bool detectFades = bDebandAllowed && m_iDebandFadeStrength > 0 && m_iDebandFadeStrength != m_iDebandStrength;
+
+	if (detectFades || needActiveArea) {
+		// once per received frame: not for the second field, and not when the same frame is drawn again
+		// (the window is resized, a screenshot is taken, the video is paused)
+		if (!second && m_FadeSampleId != m_SampleCounter) {
+			m_FadeSampleId = m_SampleCounter;
+
+			// a fade moves less per frame at a high frame rate: 1 up to 24 fps, 0.5 from 48 fps
+			double rateScale = 1.0;
+			if (m_rtAvgTimePerFrame > 0) {
+				rateScale = std::clamp(m_rtAvgTimePerFrame * 24.0 / UNITS, 0.5, 1.0);
+			}
+			UpdateFadeDetection(pInputTexture, rSrc, rateScale);
+		}
+	}
+	else if (m_FadeFrame || m_FadeDetector.IsActive()) {
+		ResetFadeDetection();
+	}
+
 	if (bDebandAllowed) {
 		int debandStrength = m_iDebandStrength;
 
@@ -4198,26 +4225,8 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			StartDebandTimer();
 		}
 
-		const bool detectFades = m_iDebandFadeStrength > 0 && m_iDebandFadeStrength != m_iDebandStrength;
-		if (detectFades) {
-			// once per received frame: not for the second field, and not when the same frame is drawn again
-			// (the window is resized, a screenshot is taken, the video is paused)
-			if (!second && m_FadeSampleId != m_SampleCounter) {
-				m_FadeSampleId = m_SampleCounter;
-
-				// a fade moves less per frame at a high frame rate: 1 up to 24 fps, 0.5 from 48 fps
-				double rateScale = 1.0;
-				if (m_rtAvgTimePerFrame > 0) {
-					rateScale = std::clamp(m_rtAvgTimePerFrame * 24.0 / UNITS, 0.5, 1.0);
-				}
-				UpdateFadeDetection(pInputTexture, rSrc, rateScale);
-			}
-			if (m_FadeDetector.IsActive()) {
-				debandStrength = m_iDebandFadeStrength;
-			}
-		}
-		else if (m_FadeFrame || m_FadeDetector.IsActive()) {
-			ResetFadeDetection();
+		if (detectFades && m_FadeDetector.IsActive()) {
+			debandStrength = m_iDebandFadeStrength;
 		}
 
 		if (debandStrength > DEBAND_Off) {
@@ -4228,9 +4237,6 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		if (m_bShowStats) {
 			CollectDebandTimer();
 		}
-	}
-	else if (m_FadeFrame || m_FadeDetector.IsActive()) {
-		ResetFadeDetection(); // the debanding is off: nothing stale for later
 	}
 
 	if (numSteps) {

@@ -125,7 +125,9 @@ namespace Lut3D {
 		return true;
 	}
 
-	inline bool Load3dlText(const std::string& text, LutData_t& out)
+	// bitDepthHint: 0 = auto-detect from maxVal (legacy heuristic: >1023 -> 12-bit, >1 -> 10-bit, else float),
+	//               10 = force 10-bit (0..1023), 12 = force 12-bit (0..4095) for dark LUTs whose maxVal <= 1023.
+	inline bool Load3dlText(const std::string& text, LutData_t& out, uint32_t bitDepthHint = 0)
 	{
 		out = {};
 		std::vector<float> raw;
@@ -164,8 +166,15 @@ namespace Lut3D {
 		if (N < 2 || N > 65 || size_t(N) * N * N != count) {
 			return false;
 		}
-		// Standard .3dl output range is usually 12-bit integer (0..4095) or 10-bit (0..1023)
-		const float inv = (maxVal > 1023.0f) ? (1.0f / 4095.0f) : (maxVal > 1.0f ? (1.0f / 1023.0f) : 1.0f);
+		float inv = 1.0f;
+		if (bitDepthHint == 12) {
+			inv = 1.0f / 4095.0f;
+		} else if (bitDepthHint == 10) {
+			inv = 1.0f / 1023.0f;
+		} else {
+			// Auto-detect: standard .3dl output range is usually 12-bit (0..4095) or 10-bit (0..1023)
+			inv = (maxVal > 1023.0f) ? (1.0f / 4095.0f) : (maxVal > 1.0f ? (1.0f / 1023.0f) : 1.0f);
+		}
 
 		// Convert .3dl ordering (B-fastest, G, R-slowest) to R-fastest GPU layout
 		out.size = N;
