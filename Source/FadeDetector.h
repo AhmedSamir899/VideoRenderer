@@ -40,20 +40,24 @@ public:
 	static constexpr unsigned HEIGHT = 72;
 	static constexpr size_t   COUNT  = (size_t)WIDTH * HEIGHT;
 
-	static constexpr float MIN_STD      = 0.012f;  // the picture needs some content (standard deviation of the luma)
-	static constexpr float RES_RATIO    = 0.25f;   // allowed error of the fit relative to the picture contrast
-	static constexpr float RES_ABS      = 0.004f;  // ... plus this much (noise)
-	static constexpr float MIN_DELTA    = 0.0004f; // minimal change of the mean luma between two frames
-	static constexpr float MIN_CHANGE   = 0.004f;  // minimal |a - 1| + |b|
-	static constexpr float MEDIAN_RATIO = 0.3f;    // the median change must follow the mean change (global change)
-	static constexpr float MEDIAN_ACTIVE = 0.004f; // ... counted over the pixels that are not black in both frames (letterbox bars)
+	static constexpr float MIN_STD       = 0.012f;  // contrast required to start detecting a fade
+	static constexpr float MIN_STD_ACTIVE = 0.004f; // lower hysteresis threshold while a fade is already active
+	static constexpr float RES_RATIO     = 0.25f;   // allowed error of the fit relative to the picture contrast
+	static constexpr float RES_ABS       = 0.004f;  // ... plus this much (noise)
+	static constexpr float MIN_DELTA     = 0.0004f; // upper bound on minimal mean luma change per frame
+	static constexpr float MIN_DELTA_MIN = 0.00012f; // floor for adaptive dim-scene minimal mean luma change
+	static constexpr float MIN_CHANGE    = 0.004f;  // upper bound on minimal |a - 1| + |b|
+	static constexpr float MIN_CHANGE_MIN = 0.0012f; // floor for adaptive dim-scene minimal |a - 1| + |b|
+	static constexpr float ACTIVE_FLOOR  = 0.002f;  // pixels <= this in both frames are excluded (letterbox bars)
+	static constexpr float MEDIAN_RATIO  = 0.3f;    // the median change must follow the mean change (global change)
+	static constexpr float MEDIAN_ACTIVE = 0.004f;  // ... counted over the pixels that are not black in both frames
 	static constexpr size_t MEDIAN_MIN_COUNT = 1000; // fewer such pixels: there is no picture to judge
 	static constexpr float QUAD_MIN_PRED = 0.0003f; // a quadrant counts when the fit predicts at least this mean change
 	static constexpr float QUAD_LO       = 0.4f;    // the real mean change of a quadrant must be within
 	static constexpr float QUAD_HI       = 1.8f;    // [LO, HI] times the predicted one
 	static constexpr double DRATIO       = 3.0;     // the mean change may not jump by more than this factor between frames
-	static constexpr int   NEED         = 4;       // consecutive matching frames to start
-	static constexpr int   MAX_MISS     = 2;       // consecutive non matching frames to stop
+	static constexpr int   NEED          = 4;       // consecutive matching frames to start
+	static constexpr int   MAX_MISS      = 2;       // consecutive non matching frames to stop
 
 	void Reset()
 	{
@@ -88,87 +92,113 @@ public:
 		if (m_havePrev) {
 			const size_t n = COUNT;
 
+			// Compute active (non-letterbox) statistics so static black bars do not bias the fit.
 			double mp = 0, mc = 0;
+			size_t activeCount = 0;
 			for (size_t i = 0; i < n; i++) {
-				mp += m_prev[i];
-				mc += m_cur[i];
+				if (std::max(m_prev[i], m_cur[i]) > ACTIVE_FLOOR) {
+					mp += m_prev[i];
+					mc += m_cur[i];
+					activeCount++;
+				}
 			}
-			mp /= n;
-			mc /= n;
 
-			double vp = 0, vc = 0, cov = 0;
-			for (size_t i = 0; i < n; i++) {
-				const double dp = m_prev[i] - mp;
-				const double dc = m_cur[i] - mc;
-				vp  += dp * dp;
-				vc  += dc * dc;
-				cov += dp * dc;
-			}
-			vp  /= n;
-			vc  /= n;
-			cov /= n;
-			const double sp = std::sqrt(vp);
-			const double sc = std::sqrt(vc);
+			double sp = 0, sc = 0, a = 1.0, b = 0.0, res = 1.0, d = 0.0, md = 0.0;
+			bool quadOk = false;
+			if (activeCount >= MEDIAN_MIN_COUNT) {
+				mp /= activeCount;
+				mc /= activeCount;
 
-			double a = 1.0, b = 0.0, res = 1.0;
-			if (vp > 1e-9) {
-				a = cov / vp;
-				b = mc - a * mp;
-				double rs = 0;
+				double vp = 0, vc = 0, cov = 0;
 				for (size_t i = 0; i < n; i++) {
-					const double e = m_cur[i] - (a * m_prev[i] + b);
-					rs += e * e;
-				}
-				res = std::sqrt(rs / n);
-			}
-
-			const double d = mc - mp;
-
-			// the fit predicts the mean change of every quadrant; a fade over the whole picture matches it everywhere,
-			// a fade of a part of the picture does not
-			double sumP[4] = {}, sumC[4] = {};
-			for (unsigned y = 0; y < HEIGHT; y++) {
-				for (unsigned x = 0; x < WIDTH; x++) {
-					const unsigned q = (y >= HEIGHT / 2 ? 2u : 0u) + (x >= WIDTH / 2 ? 1u : 0u);
-					sumP[q] += m_prev[(size_t)y * WIDTH + x];
-					sumC[q] += m_cur[(size_t)y * WIDTH + x];
-				}
-			}
-			int valid = 0, good = 0;
-			for (int q = 0; q < 4; q++) {
-				const double mpq  = sumP[q] / (n / 4);
-				const double dq   = sumC[q] / (n / 4) - mpq;
-				const double pred = (a - 1.0) * mpq + b;
-				if (std::fabs(pred) > QUAD_MIN_PRED) {
-					valid++;
-					const double ratio = dq / pred;
-					if (ratio >= QUAD_LO && ratio <= QUAD_HI) {
-						good++;
+					if (std::max(m_prev[i], m_cur[i]) > ACTIVE_FLOOR) {
+						const double dp = m_prev[i] - mp;
+						const double dc = m_cur[i] - mc;
+						vp  += dp * dp;
+						vc  += dc * dc;
+						cov += dp * dc;
 					}
 				}
-			}
-			const bool quadOk = valid >= 2 && good * 4 >= valid * 3;
+				vp  /= activeCount;
+				vc  /= activeCount;
+				cov /= activeCount;
+				sp = std::sqrt(vp);
+				sc = std::sqrt(vc);
 
-			// median change over the pixels that are not black in both frames: black bars and the black of a dark
-			// picture do not change and would put the median at zero
-			size_t cnt = 0;
-			for (size_t i = 0; i < n; i++) {
-				if (std::max(m_prev[i], m_cur[i]) > MEDIAN_ACTIVE) {
-					m_diff[cnt++] = m_cur[i] - m_prev[i];
+				if (vp > 1e-9) {
+					a = cov / vp;
+					b = mc - a * mp;
+					double rs = 0;
+					for (size_t i = 0; i < n; i++) {
+						if (std::max(m_prev[i], m_cur[i]) > ACTIVE_FLOOR) {
+							const double e = m_cur[i] - (a * m_prev[i] + b);
+							rs += e * e;
+						}
+					}
+					res = std::sqrt(rs / activeCount);
+				}
+
+				d = mc - mp;
+
+				// Per-quadrant fit consistency over active pixels only (excludes letterbox bars)
+				double sumP[4] = {}, sumC[4] = {};
+				size_t cntQ[4] = {};
+				for (unsigned y = 0; y < HEIGHT; y++) {
+					for (unsigned x = 0; x < WIDTH; x++) {
+						const size_t idx = (size_t)y * WIDTH + x;
+						if (std::max(m_prev[idx], m_cur[idx]) > ACTIVE_FLOOR) {
+							const unsigned q = (y >= HEIGHT / 2 ? 2u : 0u) + (x >= WIDTH / 2 ? 1u : 0u);
+							sumP[q] += m_prev[idx];
+							sumC[q] += m_cur[idx];
+							cntQ[q]++;
+						}
+					}
+				}
+				const double effQuadMin = std::clamp(0.015 * std::max(mp, mc), 0.00010, (double)QUAD_MIN_PRED);
+				int valid = 0, good = 0;
+				for (int q = 0; q < 4; q++) {
+					if (cntQ[q] < MEDIAN_MIN_COUNT / 8) {
+						continue;
+					}
+					const double mpq  = sumP[q] / cntQ[q];
+					const double dq   = sumC[q] / cntQ[q] - mpq;
+					const double pred = (a - 1.0) * mpq + b;
+					if (std::fabs(pred) > effQuadMin) {
+						valid++;
+						const double ratio = dq / pred;
+						if (ratio >= QUAD_LO && ratio <= QUAD_HI) {
+							good++;
+						}
+					}
+				}
+				quadOk = valid >= 2 && good * 4 >= valid * 3;
+
+				// median change over the pixels that are not black in both frames
+				size_t cnt = 0;
+				for (size_t i = 0; i < n; i++) {
+					if (std::max(m_prev[i], m_cur[i]) > MEDIAN_ACTIVE) {
+						m_diff[cnt++] = m_cur[i] - m_prev[i];
+					}
+				}
+				if (cnt >= MEDIAN_MIN_COUNT) {
+					const size_t mid = cnt / 2;
+					std::nth_element(m_diff.begin(), m_diff.begin() + mid, m_diff.begin() + cnt);
+					md = m_diff[mid];
 				}
 			}
-			double md = 0.0;
-			if (cnt >= MEDIAN_MIN_COUNT) {
-				const size_t mid = cnt / 2;
-				std::nth_element(m_diff.begin(), m_diff.begin() + mid, m_diff.begin() + cnt);
-				md = m_diff[mid];
-			}
 
-			bool step = sp > MIN_STD
-				&& sc > MIN_STD * 0.7
+			// Adaptive dim-scene thresholds with hysteresis when a fade is already active
+			const double level = std::max(mp, mc);
+			const double effMinStd = m_active ? (double)MIN_STD_ACTIVE : (double)MIN_STD;
+			const double effMinDelta = std::clamp(0.015 * level, (double)MIN_DELTA_MIN, (double)MIN_DELTA);
+			const double effMinChange = std::clamp(0.15 * level, (double)MIN_CHANGE_MIN, (double)MIN_CHANGE);
+
+			bool step = activeCount >= MEDIAN_MIN_COUNT
+				&& sp > effMinStd
+				&& sc > effMinStd * 0.7
 				&& res < RES_RATIO * sc + RES_ABS
-				&& std::fabs(d) > MIN_DELTA * rateScale
-				&& std::fabs(a - 1.0) + std::fabs(b) > MIN_CHANGE * rateScale
+				&& std::fabs(d) > effMinDelta * rateScale
+				&& std::fabs(a - 1.0) + std::fabs(b) > effMinChange * rateScale
 				&& std::fabs(md) > MEDIAN_RATIO * std::fabs(d)
 				&& quadOk;
 			const int sign = d > 0 ? 1 : -1;

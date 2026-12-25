@@ -120,6 +120,7 @@ struct VERTEX {
 	DirectX::XMFLOAT2 TexCoord;
 };
 
+// must match cbuffer PS_DEBAND in ps_deband.hlsl (16-byte packed)
 struct PS_DEBAND_CONSTANTS {
 	float clampRect[4];   // min x, min y, max x, max y (pixels, inclusive)
 	float threshold;
@@ -127,8 +128,11 @@ struct PS_DEBAND_CONSTANTS {
 	float grain;
 	uint32_t seed;
 	int32_t iterations;
-	float pad[3];
+	float thresholdChroma;
+	float maxDiffScale;
+	float midDiffScale;
 };
+static_assert(sizeof(PS_DEBAND_CONSTANTS) % 16 == 0);
 
 struct PS_FADE_CONSTANTS {
 	float cell[4];  // x0, y0, cell width, cell height (source pixels)
@@ -3943,12 +3947,12 @@ HRESULT CDX11VideoProcessor::DebandPass(Tex2D_t*& pInputTexture, const CRect& sr
 		return hr;
 	}
 
-	struct Preset { float threshold; float radius; int32_t iterations; };
+	struct Preset { float threshold; float thresholdChroma; float radius; int32_t iterations; };
 	static const Preset presets[] = {
-		{0.0f,         0.0f, 0}, // Off
-		{2.0f / 255,  16.0f, 1}, // Low
-		{3.5f / 255,  20.0f, 2}, // Medium
-		{6.0f / 255,  24.0f, 3}, // High
+		{0.0f,         0.0f,         0.0f, 0}, // Off
+		{2.0f / 255,   3.0f / 255,  16.0f, 1}, // Low
+		{3.5f / 255,   5.25f / 255, 20.0f, 2}, // Medium
+		{6.0f / 255,   9.0f / 255,  24.0f, 3}, // High
 	};
 	const Preset& preset = presets[std::clamp(strength, 1, 3)];
 
@@ -3968,7 +3972,9 @@ HRESULT CDX11VideoProcessor::DebandPass(Tex2D_t*& pInputTexture, const CRect& sr
 		grain,
 		m_SampleCounter, // a redraw of the same frame keeps the same noise
 		preset.iterations,
-		{ 0, 0, 0 }
+		preset.thresholdChroma,
+		2.0f, // maxDiffScale
+		1.5f, // midDiffScale
 	};
 
 	D3D11_MAPPED_SUBRESOURCE mr;
