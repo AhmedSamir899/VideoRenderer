@@ -190,6 +190,9 @@
     <None Include="convert\dither.hlsl">
       <Filter>convert</Filter>
     </None>
+    <None Include="convert\oklab.hlsl">
+      <Filter>convert</Filter>
+    </None>
     <None Include="resize\anti_ringing.hlsl">
       <Filter>resize</Filter>
     </None>

@@ -73,4 +73,5 @@ HRESULT GetShaderConvertColor(
 	const bool bSdrToneMapping,
 	const bool bLinearSaturation,
 	const bool bSaturationClip,
+	const bool bSaturationOklab,
 	ID3DBlob** ppCode);

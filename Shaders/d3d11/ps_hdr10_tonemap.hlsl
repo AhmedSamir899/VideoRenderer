@@ -76,9 +76,47 @@ float3 MobiusTonemap(float3 color)
 	return color / (1.0 + color / (maxL + epsilon));
 }
 
+float3 RGB_to_ICTCP(float3 rgb_nits)
+{
+	float3 lms;
+	lms.x = (1688.0f * rgb_nits.x + 2146.0f * rgb_nits.y + 262.0f * rgb_nits.z) / 4096.0f;
+	lms.y = (683.0f * rgb_nits.x + 2951.0f * rgb_nits.y + 462.0f * rgb_nits.z) / 4096.0f;
+	lms.z = (99.0f * rgb_nits.x + 309.0f * rgb_nits.y + 3688.0f * rgb_nits.z) / 4096.0f;
+
+	lms.x = LinearToST2084(lms.x, 10000.0f).x;
+	lms.y = LinearToST2084(lms.y, 10000.0f).x;
+	lms.z = LinearToST2084(lms.z, 10000.0f).x;
+
+	float3 ictcp;
+	ictcp.x = (2048.0f * lms.x + 2048.0f * lms.y) / 4096.0f;
+	ictcp.y = (6610.0f * lms.x - 13613.0f * lms.y + 7003.0f * lms.z) / 4096.0f;
+	ictcp.z = (17933.0f * lms.x - 17390.0f * lms.y - 543.0f * lms.z) / 4096.0f;
+
+	return ictcp;
+}
+
+float3 ICTCP_to_RGB(float3 ictcp)
+{
+	float3 lms;
+	lms.x = 1.0f * ictcp.x + 0.00860904f * ictcp.y + 0.11102963f * ictcp.z;
+	lms.y = 1.0f * ictcp.x - 0.00860904f * ictcp.y - 0.11102963f * ictcp.z;
+	lms.z = 1.0f * ictcp.x + 0.56003134f * ictcp.y - 0.32062717f * ictcp.z;
+
+	lms.x = ST2084ToLinear(lms.x, 10000.0f).x;
+	lms.y = ST2084ToLinear(lms.y, 10000.0f).x;
+	lms.z = ST2084ToLinear(lms.z, 10000.0f).x;
+
+	float3 rgb_nits;
+	rgb_nits.x = 3.43660669f * lms.x - 2.50645212f * lms.y + 0.06984542f * lms.z;
+	rgb_nits.y = -0.79132956f * lms.x + 1.98360045f * lms.y - 0.19227090f * lms.z;
+	rgb_nits.z = -0.02594990f * lms.x - 0.09891371f * lms.y + 1.12486361f * lms.z;
+
+	return rgb_nits;
+}
+
 float3 BT2390Tonemap(float3 color)
 {
-	//Safe Metadata Fallbacks (Fixes black screens on bad video files)
+	// Safe Metadata Fallbacks (Fixes black screens on bad video files)
 	float safeMaxCLL = contentNits;
 	if (safeMaxCLL <= 10.0f)
 		safeMaxCLL = MasteringMaxLuminanceNits;
@@ -88,44 +126,33 @@ float3 BT2390Tonemap(float3 color)
 	if (displayMaxNits >= safeMaxCLL)
 		return color;
 
-	// Find the average RGB component to preserve hue and saturation
-	float avgRGB = 0.2627 * color.r + 0.6780 * color.g + 0.0593 * color.b; // Use average instead of max to better preserve color balance)
-
-	// Avoid division by zero on pure black pixels
-	if (avgRGB <= 0.000001)
+	// Operate in perceptual ICtCp space with highlight chroma rolloff to avoid luma-ratio hue clipping.
+	float3 ictcp = RGB_to_ICTCP(max(color, 0.0f));
+	float E1 = ictcp.x;
+	if (E1 <= 0.000001f)
 		return color;
 
-	// Convert peaks and current pixel luminance to PQ space
 	float maxCLL_PQ = LinearToST2084(safeMaxCLL, 10000.0f).x;
 	float target_PQ = LinearToST2084(displayMaxNits, 10000.0f).x;
-	float E1 = LinearToST2084(avgRGB, 10000.0f).x;
 
 	// Calculate BT.2390 Knee Start (KS) point
-	float KS = 1.5 * target_PQ - 0.5 * maxCLL_PQ;
-	KS = max(0.0, KS); // Knee Start cannot be negative
+	float KS = max(0.0f, 1.5f * target_PQ - 0.5f * maxCLL_PQ);
+	if (E1 <= KS)
+		return color;
 
-	float E2 = E1;
+	float T = saturate((E1 - KS) / max(1e-6f, maxCLL_PQ - KS));
+	float T2 = T * T;
+	float T3 = T2 * T;
+	float E2 = (2.0f * T3 - 3.0f * T2 + 1.0f) * KS +
+	           (T3 - 2.0f * T2 + T) * (maxCLL_PQ - KS) +
+	           (-2.0f * T3 + 3.0f * T2) * target_PQ;
 
-	// Apply the Hermite Spline roll-off if the pixel is brighter than the Knee
-	if (E1 > KS)
-	{
-		// max(1e-6, ...) prevents division by zero if maxCLL_PQ happens to equal KS
-		float T = (E1 - KS) / max(1e-6, maxCLL_PQ - KS);
-		float T2 = T * T;
-		float T3 = T2 * T;
+	// Scale chroma proportionally as highlight intensity compresses
+	float chromaScale = min(E2 / E1, 1.0f);
+	ictcp.x = E2;
+	ictcp.yz *= chromaScale;
 
-		E2 = (2.0 * T3 - 3.0 * T2 + 1.0) * KS +
-			 (T3 - 2.0 * T2 + T) * (maxCLL_PQ - KS) +
-			 (-2.0 * T3 + 3.0 * T2) * target_PQ;
-	}
-
-	// Convert the tone-mapped PQ value back to linear light
-	float linearMapped = ST2084ToLinear(E2, 10000.0f).x;
-
-	// 8. Scale the original RGB channels equally to preserve the exact color hue
-	float3 mappedColor = color * (linearMapped / avgRGB);
-
-	return mappedColor;
+	return max(ICTCP_to_RGB(ictcp), 0.0f);
 }
 
 float pl_smoothstep(float edge0, float edge1, float x)
@@ -213,44 +240,6 @@ float3 ST209410Tonemap(float3 color)
 	color.rgb *= (x_nits > 0.0f) ? (y_nits / x_nits) : 1.0f;
 
 	return color;
-}
-
-float3 RGB_to_ICTCP(float3 rgb_nits)
-{
-	float3 lms;
-	lms.x = (1688.0f * rgb_nits.x + 2146.0f * rgb_nits.y + 262.0f * rgb_nits.z) / 4096.0f;
-	lms.y = (683.0f * rgb_nits.x + 2951.0f * rgb_nits.y + 462.0f * rgb_nits.z) / 4096.0f;
-	lms.z = (99.0f * rgb_nits.x + 309.0f * rgb_nits.y + 3688.0f * rgb_nits.z) / 4096.0f;
-
-	lms.x = LinearToST2084(lms.x, 10000.0f).x;
-	lms.y = LinearToST2084(lms.y, 10000.0f).x;
-	lms.z = LinearToST2084(lms.z, 10000.0f).x;
-
-	float3 ictcp;
-	ictcp.x = (2048.0f * lms.x + 2048.0f * lms.y) / 4096.0f;
-	ictcp.y = (6610.0f * lms.x - 13613.0f * lms.y + 7003.0f * lms.z) / 4096.0f;
-	ictcp.z = (17933.0f * lms.x - 17390.0f * lms.y - 543.0f * lms.z) / 4096.0f;
-
-	return ictcp;
-}
-
-float3 ICTCP_to_RGB(float3 ictcp)
-{
-	float3 lms;
-	lms.x = 1.0f * ictcp.x + 0.00860904f * ictcp.y + 0.11102963f * ictcp.z;
-	lms.y = 1.0f * ictcp.x - 0.00860904f * ictcp.y - 0.11102963f * ictcp.z;
-	lms.z = 1.0f * ictcp.x + 0.56003134f * ictcp.y - 0.32062717f * ictcp.z;
-
-	lms.x = ST2084ToLinear(lms.x, 10000.0f).x;
-	lms.y = ST2084ToLinear(lms.y, 10000.0f).x;
-	lms.z = ST2084ToLinear(lms.z, 10000.0f).x;
-
-	float3 rgb_nits;
-	rgb_nits.x = 3.43660669f * lms.x - 2.50645212f * lms.y + 0.06984542f * lms.z;
-	rgb_nits.y = -0.79132956f * lms.x + 1.98360045f * lms.y - 0.19227090f * lms.z;
-	rgb_nits.z = -0.02594990f * lms.x - 0.09891371f * lms.y + 1.12486361f * lms.z;
-
-	return rgb_nits;
 }
 
 float3 ApplyL2Trim(float3 linearRGB)

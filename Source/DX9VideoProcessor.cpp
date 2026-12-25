@@ -2362,7 +2362,7 @@ HRESULT CDX9VideoProcessor::UpdateConvertColorShader()
 			m_srcWidth,
 			m_TexSrcVideo.Width, m_TexSrcVideo.Height,
 			m_srcRect, m_srcParams, m_srcExFmt, pDOVIMetadata,
-			m_iChromaScaling, convertType, false, m_bSdrToneMapping, m_iSaturationMode >= SATMODE_LinearLight, m_iSaturationMode == SATMODE_LinearLightClip,
+			m_iChromaScaling, convertType, false, m_bSdrToneMapping, m_iSaturationMode >= SATMODE_LinearLight, m_iSaturationMode == SATMODE_LinearLightClip, m_iSaturationMode == SATMODE_Oklab,
 			&pShaderCode);
 		if (S_OK == hr) {
 			hr = m_pD3DDevEx->CreatePixelShader((const DWORD*)pShaderCode->GetBufferPointer(), &m_pPSConvertColor);
@@ -2374,7 +2374,7 @@ HRESULT CDX9VideoProcessor::UpdateConvertColorShader()
 				m_srcWidth,
 				m_TexSrcVideo.Width, m_TexSrcVideo.Height,
 				m_srcRect, m_srcParams, m_srcExFmt, pDOVIMetadata,
-				m_iChromaScaling, convertType, true, m_bSdrToneMapping, m_iSaturationMode >= SATMODE_LinearLight, m_iSaturationMode == SATMODE_LinearLightClip,
+				m_iChromaScaling, convertType, true, m_bSdrToneMapping, m_iSaturationMode >= SATMODE_LinearLight, m_iSaturationMode == SATMODE_LinearLightClip, m_iSaturationMode == SATMODE_Oklab,
 				&pShaderCode);
 			if (S_OK == hr) {
 				hr = m_pD3DDevEx->CreatePixelShader((const DWORD*)pShaderCode->GetBufferPointer(), &m_pPSConvertColorDeint);

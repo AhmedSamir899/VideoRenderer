@@ -604,6 +604,7 @@ HRESULT GetShaderConvertColor(
 	const bool bSdrToneMapping,
 	const bool bLinearSaturation,
 	const bool bSaturationClip,
+	const bool bSaturationOklab,
 	ID3DBlob** ppCode)
 {
 	DLog(L"GetShaderConvertColor() started for {} {}x{} extfmt:{:#010x} chroma:{}", fmtParams.str, texW, texH, exFmt.value, chromaScaling);
@@ -628,6 +629,14 @@ HRESULT GetShaderConvertColor(
 
 	if (bConvertHDRtoSDR || bConvertHLGtoPQ || pDoviMetadata) {
 		hr = GetDataFromResource(data, size, IDF_HLSL_ST2084);
+		if (S_OK == hr) {
+			code.append((LPCSTR)data, size);
+			code += '\n';
+		}
+	}
+
+	if (bSaturationOklab) {
+		hr = GetDataFromResource(data, size, IDF_HLSL_OKLAB);
 		if (S_OK == hr) {
 			code.append((LPCSTR)data, size);
 			code += '\n';
@@ -967,16 +976,24 @@ HRESULT GetShaderConvertColor(
 	// Linear-light saturation. The luma weights are those of BT.709: the values are sent to the display as BT.709
 	// (after the gamut conversion above, when there is one), so these weights give the luminance that is shown.
 	// Not applied to HDR that stays PQ/HLG encoded (passthrough) and to Dolby Vision that is not converted to SDR.
-	const char* const satLinearCode =
-		"if (cm_s != 1.0) {\n"
-		"    color.rgb = SaturateLinear(color.rgb, cm_s, float3(0.2126, 0.7152, 0.0722));\n"
-		"}\n";
-	const char* const satGammaCode =
-		"if (cm_s != 1.0) {\n"
-		"    float3 lin = pow(max(color.rgb, 0.0), 2.2);\n"
-		"    lin = SaturateLinear(lin, cm_s, float3(0.2126, 0.7152, 0.0722));\n"
-		"    color.rgb = pow(lin, 1.0/2.2);\n"
-		"}\n";
+	const char* const satLinearCode = bSaturationOklab
+		? "if (cm_s != 1.0) {\n"
+		  "    color.rgb = SaturateOklab(color.rgb, cm_s);\n"
+		  "}\n"
+		: "if (cm_s != 1.0) {\n"
+		  "    color.rgb = SaturateLinear(color.rgb, cm_s, float3(0.2126, 0.7152, 0.0722));\n"
+		  "}\n";
+	const char* const satGammaCode = bSaturationOklab
+		? "if (cm_s != 1.0) {\n"
+		  "    float3 lin = pow(max(color.rgb, 0.0), 2.2);\n"
+		  "    lin = SaturateOklab(lin, cm_s);\n"
+		  "    color.rgb = pow(lin, 1.0/2.2);\n"
+		  "}\n"
+		: "if (cm_s != 1.0) {\n"
+		  "    float3 lin = pow(max(color.rgb, 0.0), 2.2);\n"
+		  "    lin = SaturateLinear(lin, cm_s, float3(0.2126, 0.7152, 0.0722));\n"
+		  "    color.rgb = pow(lin, 1.0/2.2);\n"
+		  "}\n";
 	const bool bHdrEncoded = (exFmt.VideoTransferFunction == MFVideoTransFunc_2084 || exFmt.VideoTransferFunction == MFVideoTransFunc_HLG);
 
 	if (isLinear) {

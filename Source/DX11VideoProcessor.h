@@ -308,6 +308,15 @@ private:
 			bool present = false;
 		};
 		L2_t L2;
+
+		struct L5_t {
+			uint16_t left_offset = 0;
+			uint16_t right_offset = 0;
+			uint16_t top_offset = 0;
+			uint16_t bottom_offset = 0;
+			bool present = false;
+		};
+		L5_t L5;
 	} m_DoviExtensionMetadata;
 
 	HMONITOR m_lastFullscreenHMonitor = nullptr;

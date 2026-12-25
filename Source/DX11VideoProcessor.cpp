@@ -1123,6 +1123,20 @@ HRESULT CDX11VideoProcessor::MeasureHdrPeak(const Tex2D_t& tex, const CRect& rec
 
 	CRect r;
 	r.IntersectRect(rect, CRect(0, 0, tex.desc.Width, tex.desc.Height));
+	// Exclude Dolby Vision L5 active-area letterbox/pillarbox bars from histogram measurements.
+	if (m_Dovi.bValid && m_DoviExtensionMetadata.L5.present) {
+		const auto& l5 = m_DoviExtensionMetadata.L5;
+		CRect active(
+			r.left + l5.left_offset,
+			r.top + l5.top_offset,
+			r.right - l5.right_offset,
+			r.bottom - l5.bottom_offset
+		);
+		active.IntersectRect(active, r);
+		if (!active.IsRectEmpty()) {
+			r = active;
+		}
+	}
 	if (r.IsRectEmpty()) {
 		return S_FALSE;
 	}
@@ -2889,6 +2903,19 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 
 				SetDolbyVisionDynamicParams();
 
+				m_DoviExtensionMetadata.L5 = {};
+				for (uint32_t i = 0; i < LAV_DOVI_MAX_EXTENSIONS; ++i) {
+					if (pDOVIMetadata->Extensions[i].level == 5) {
+						const auto& Level5 = pDOVIMetadata->Extensions[i].Level5;
+						m_DoviExtensionMetadata.L5.left_offset   = Level5.left_offset;
+						m_DoviExtensionMetadata.L5.right_offset  = Level5.right_offset;
+						m_DoviExtensionMetadata.L5.top_offset    = Level5.top_offset;
+						m_DoviExtensionMetadata.L5.bottom_offset = Level5.bottom_offset;
+						m_DoviExtensionMetadata.L5.present       = true;
+						break;
+					}
+				}
+
 				if (bMasteringLuminanceChanged) {
 					m_DoviMaxMasteringLuminance = static_cast<UINT>(PqToLinearNits(m_Dovi.msd.ColorMetadata.source_max_pq / 4095.f));
 					m_DoviMinMasteringLuminance = static_cast<UINT>(PqToLinearNits(m_Dovi.msd.ColorMetadata.source_min_pq / 4095.f) * 10000.0f);
@@ -3379,7 +3406,7 @@ HRESULT CDX11VideoProcessor::UpdateConvertColorShader()
 		m_srcWidth,
 		m_TexSrcVideo.desc.Width, m_TexSrcVideo.desc.Height,
 		m_srcRect, m_srcParams, m_srcExFmt, pDOVIMetadata,
-		m_iChromaScaling, convertType, false, m_bSdrToneMapping, m_iSaturationMode >= SATMODE_LinearLight, m_iSaturationMode == SATMODE_LinearLightClip,
+		m_iChromaScaling, convertType, false, m_bSdrToneMapping, m_iSaturationMode >= SATMODE_LinearLight, m_iSaturationMode == SATMODE_LinearLightClip, m_iSaturationMode == SATMODE_Oklab,
 		&pShaderCode);
 	if (S_OK == hr) {
 		hr = m_pDevice->CreatePixelShader(pShaderCode->GetBufferPointer(), pShaderCode->GetBufferSize(), nullptr, &m_pPSConvertColor);
@@ -3391,7 +3418,7 @@ HRESULT CDX11VideoProcessor::UpdateConvertColorShader()
 			m_srcWidth,
 			m_TexSrcVideo.desc.Width, m_TexSrcVideo.desc.Height,
 			m_srcRect, m_srcParams, m_srcExFmt, pDOVIMetadata,
-			m_iChromaScaling, convertType, true, m_bSdrToneMapping, m_iSaturationMode >= SATMODE_LinearLight, m_iSaturationMode == SATMODE_LinearLightClip,
+			m_iChromaScaling, convertType, true, m_bSdrToneMapping, m_iSaturationMode >= SATMODE_LinearLight, m_iSaturationMode == SATMODE_LinearLightClip, m_iSaturationMode == SATMODE_Oklab,
 			&pShaderCode);
 		if (S_OK == hr) {
 			hr = m_pDevice->CreatePixelShader(pShaderCode->GetBufferPointer(), pShaderCode->GetBufferSize(), nullptr, &m_pPSConvertColorDeint);

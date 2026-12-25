@@ -48,6 +48,7 @@ enum :int {
 	SATMODE_Legacy = 0,      // saturation scales U/V in the Y'CbCr -> RGB matrix (gamma domain)
 	SATMODE_LinearLight,     // saturation scales chrominance around linear-light luminance (out-of-range colours are pulled toward gray)
 	SATMODE_LinearLightClip, // same, but out-of-range channels are hard clipped (keeps chroma, shifts hue/luminance like madVR)
+	SATMODE_Oklab,           // perceptual saturation in Oklab with hue- and lightness-preserving BT.709 gamut mapping
 	SATMODE_COUNT
 };
 

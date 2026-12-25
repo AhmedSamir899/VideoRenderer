@@ -11,6 +11,7 @@
 #define IDF_HLSL_HLG                    502
 #define IDF_HLSL_HDR_TONE_MAPPING       503
 #define IDF_HLSL_HDR_TONE_MAPPING_SPLINE 504
+#define IDF_HLSL_OKLAB                  505
 #define IDF_PS_9_CONVERT_COLOR          610
 #define IDF_PS_9_CONVERT_YUY2           613
 #define IDF_PS_9_CONVERT_BIPLANAR       616

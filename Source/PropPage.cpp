@@ -281,6 +281,7 @@ HRESULT CVRMainPPage::OnActivate()
 	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Legacy (Y'CbCr)");
 	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Linear light");
 	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Linear (clip)");
+	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Oklab (perceptual)");
 
 	SendDlgItemMessageW(IDC_COMBO_DEBAND, CB_ADDSTRING, 0, (LPARAM)L"Off");
 	SendDlgItemMessageW(IDC_COMBO_DEBAND, CB_ADDSTRING, 0, (LPARAM)L"Low");
@@ -375,7 +376,8 @@ HRESULT CVRMainPPage::OnActivate()
 		L"Linear light keeps the linear luminance constant.\n"
 		L"Out-of-range colours are pulled toward gray (natural).\n"
 		L"Clip: out-of-range channels are clipped (more vivid, like madVR).\n"
-		L"Both linear modes use the shader video processor.");
+		L"Oklab: perceptual chroma scaling with hue/lightness-preserving gamut mapping.\n"
+		L"Linear and Oklab modes use the shader video processor.");
 	AddHint(IDC_COMBO_DEBAND,
 		L"Smooths the steps (banding) in gradients, mostly in dark scenes.\n"
 		L"Runs on the picture before scaling, with the shader video processor.\n"
