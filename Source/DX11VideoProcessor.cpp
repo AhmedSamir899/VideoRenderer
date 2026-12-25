@@ -867,11 +867,7 @@ void CDX11VideoProcessor::SetShaderConvertColorParams()
 	mp_cmat cmatrix;
 	// HDR that stays PQ/HLG encoded is not handled by the linear-light shader code, so there the
 	// saturation stays in the matrix. Must match the conditions in GetShaderConvertColor().
-	const bool passthrough = m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping);
-	const bool sdrOut = m_bConvertToSdr && !passthrough;
-	const bool hdrOut = !sdrOut && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
-		|| (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG && (passthrough || m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020)));
-	const bool shaderSat = m_iSaturationMode >= SATMODE_LinearLight && !hdrOut;
+	const bool shaderSat = m_iSaturationMode >= SATMODE_LinearLight && !IsHdrEncodedOutput();
 	float linearSaturation = shaderSat ? DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) : 1.0f;
 
 	if (m_Dovi.bValid) {
@@ -2196,13 +2192,6 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	if (m_srcExFmt.VideoTransferMatrix == VIDEOTRANSFERMATRIX_YCgCo || m_Dovi.bValid) {
 		disableD3D11VP = true;
 	}
-	if ((m_iSaturationMode >= SATMODE_LinearLight || m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0)
-			&& FmtParams.DX11Format != DXGI_FORMAT_UNKNOWN) {
-		// The video processor applies saturation in the driver. For the debanding it would scale the picture to the
-		// window size (and for HDR keep the PQ encoding) before the debanding pass: the shader video processor
-		// gives the debanding the picture at the source size in SDR gamma values.
-		disableD3D11VP = true;
-	}
 	if (FmtParams.CSType == CS_RGB && m_VendorId == PCIV_NVIDIA) {
 		// D3D11 VP does not work correctly if RGB32 with odd frame width (source or target) on Nvidia adapters
 		disableD3D11VP = true;
@@ -2258,6 +2247,14 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	}
 
 	m_srcVideoTransferFunction = m_srcExFmt.VideoTransferFunction;
+
+	if (FmtParams.VP11Format != DXGI_FORMAT_UNKNOWN && FmtParams.DX11Format != DXGI_FORMAT_UNKNOWN && NeedsShaderVPForFeatures()) {
+		// The video processor applies saturation in the driver. For the debanding it would scale the picture to the
+		// window size (and for HDR keep the PQ encoding) before the debanding pass: the shader video processor
+		// gives the debanding the picture at the source size in SDR gamma values.
+		// Evaluated after HandleHDRToggle() so HDR staying PQ/HLG encoded keeps D3D11VP active.
+		FmtParams.VP11Format = DXGI_FORMAT_UNKNOWN;
+	}
 
 	HRESULT hr = E_NOT_VALID_STATE;
 
@@ -3357,8 +3354,9 @@ HRESULT CDX11VideoProcessor::UpdateConvertColorShader()
 
 	SetShaderConvertColorParams(); // depends on the same settings as the shader
 
-	int convertType = (m_bConvertToSdr && !(m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping))) ? SHADER_CONVERT_TO_SDR
-		: (m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping) && m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG) ? SHADER_CONVERT_TO_PQ
+	const bool passthrough = IsHdrPassthroughActive();
+	int convertType = (m_bConvertToSdr && !passthrough) ? SHADER_CONVERT_TO_SDR
+		: (passthrough && m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG) ? SHADER_CONVERT_TO_PQ
 		: SHADER_CONVERT_NONE;
 
 	MediaSideDataDOVIMetadata* pDOVIMetadata = m_Dovi.bValid ? &m_Dovi.msd : nullptr;

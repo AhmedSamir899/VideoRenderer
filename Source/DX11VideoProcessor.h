@@ -355,6 +355,20 @@ private:
 	bool Preferred10BitOutput() const {
 		return m_DisplayBitsPerChannel >= 10 && (m_InternalTexFmt == DXGI_FORMAT_R10G10B10A2_UNORM || m_InternalTexFmt == DXGI_FORMAT_R16G16B16A16_FLOAT);
 	}
+	bool IsHdrPassthroughActive() const {
+		return m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping);
+	}
+	bool IsHdrEncodedOutput() const {
+		const bool passthrough = IsHdrPassthroughActive();
+		const bool sdrOut = m_bConvertToSdr && !passthrough;
+		const auto tf = m_srcExFmt.VideoTransferFunction;
+		return !sdrOut && (tf == MFVideoTransFunc_2084
+			|| (tf == MFVideoTransFunc_HLG && (passthrough || m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020)));
+	}
+	bool NeedsShaderVPForFeatures() const {
+		return (m_iSaturationMode >= SATMODE_LinearLight || m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0)
+			&& !IsHdrEncodedOutput();
+	}
 
 	bool HandleHDRToggle();
 	bool ToggleHDR(const DisplayConfig_t& displayConfig, const bool bEnableAdvancedColor);

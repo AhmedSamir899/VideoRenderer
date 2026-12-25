@@ -870,10 +870,7 @@ void CDX9VideoProcessor::SetShaderConvertColorParams()
 	mp_cmat cmatrix;
 	// HDR that stays PQ/HLG encoded is not handled by the linear-light shader code, so there the
 	// saturation stays in the matrix. Must match the conditions in GetShaderConvertColor().
-	const bool sdrOut = m_bConvertToSdr;
-	const bool hdrOut = !sdrOut && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
-		|| (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG && m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020));
-	const bool shaderSat = m_iSaturationMode >= SATMODE_LinearLight && !hdrOut;
+	const bool shaderSat = m_iSaturationMode >= SATMODE_LinearLight && !IsHdrEncodedOutput();
 	float linearSaturation = shaderSat ? DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) : 1.0f;
 
 	if (m_Dovi.bValid) {
@@ -1219,7 +1216,7 @@ BOOL CDX9VideoProcessor::InitMediaType(const CMediaType* pmt)
 	if (m_srcExFmt.VideoTransferMatrix == VIDEOTRANSFERMATRIX_YCgCo || m_Dovi.bValid) {
 		disableDXVA2 = true;
 	}
-	if (m_iSaturationMode >= SATMODE_LinearLight && FmtParams.D3DFormat != D3DFMT_UNKNOWN) {
+	if (m_iSaturationMode >= SATMODE_LinearLight && FmtParams.D3DFormat != D3DFMT_UNKNOWN && !IsHdrEncodedOutput()) {
 		// DXVA2 applies saturation in the driver, so the shader video processor is needed
 		disableDXVA2 = true;
 	}
