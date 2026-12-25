@@ -60,8 +60,14 @@ inline float3 SaturateOklab(float3 rgb, float s)
 
 	float lo = 0.0;
 	float hi = 1.0;
+	// Use a dynamic loop under D3D9 ps_3_0 (strict 512 arithmetic instruction limit)
+#ifdef OKLAB_PS3
+	[loop]
+	for (int i = 0; i < 6; i++) {
+#else
 	[unroll]
 	for (int i = 0; i < 10; i++) {
+#endif
 		float mid = 0.5 * (lo + hi);
 		float3 testRgb = OklabToLinearBT709(float3(lab.x, ab * mid));
 		if (InBT709Gamut(testRgb)) {

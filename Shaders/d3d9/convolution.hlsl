@@ -25,29 +25,52 @@ float4 main ( float2 tex : TEXCOORD0 ) : COLOR
     float4 lo = 1e6;
     float4 hi = -1e6;
     bool haveBounds = false;
+    const bool useScaleSpace = (scaleParams.w > 0.5);
+    const bool useAR = (scaleParams.z > 0.0);
 
-    [loop] for (int n = low; n < high; n++) {
-        float d = (n - tex[AXIS] + 0.5) * ss;
-        float w = filter(d);
-        ww += w;
+    if (useScaleSpace) {
+        [loop] for (int n = low; n < high; n++) {
+            float d = (n - tex[AXIS] + 0.5) * ss;
+            float w = filter(d);
+            ww += w;
 #if (AXIS == 0)
-        float4 c = tex2D(s0, (tex + float2(n - tex[AXIS] + 0.5, 0)) * dxdy, 0, 0);
+            float4 c = tex2D(s0, (tex + float2(n - tex[AXIS] + 0.5, 0)) * dxdy, 0, 0);
 #else
-        float4 c = tex2D(s0, (tex + float2(0, n - tex[AXIS] + 0.5)) * dxdy, 0, 0);
+            float4 c = tex2D(s0, (tex + float2(0, n - tex[AXIS] + 0.5)) * dxdy, 0, 0);
 #endif
-        c.rgb = ToScaleSpace(c.rgb, scaleParams.w);
-        avg += w * c;
-        if (scaleParams.z > 0.0 && abs(d) <= 1.0) {
-            lo = haveBounds ? min(lo, c) : c;
-            hi = haveBounds ? max(hi, c) : c;
-            haveBounds = true;
+            c.rgb = ToScaleSpace(c.rgb, scaleParams.w);
+            avg += w * c;
+            if (useAR && abs(d) <= 1.0) {
+                lo = haveBounds ? min(lo, c) : c;
+                hi = haveBounds ? max(hi, c) : c;
+                haveBounds = true;
+            }
+        }
+    } else {
+        [loop] for (int n = low; n < high; n++) {
+            float d = (n - tex[AXIS] + 0.5) * ss;
+            float w = filter(d);
+            ww += w;
+#if (AXIS == 0)
+            float4 c = tex2D(s0, (tex + float2(n - tex[AXIS] + 0.5, 0)) * dxdy, 0, 0);
+#else
+            float4 c = tex2D(s0, (tex + float2(0, n - tex[AXIS] + 0.5)) * dxdy, 0, 0);
+#endif
+            avg += w * c;
+            if (useAR && abs(d) <= 1.0) {
+                lo = haveBounds ? min(lo, c) : c;
+                hi = haveBounds ? max(hi, c) : c;
+                haveBounds = true;
+            }
         }
     }
     avg /= ww;
     if (haveBounds) {
         avg = ApplyAntiRinging(avg, lo, hi, scaleParams.z);
     }
-    avg.rgb = FromScaleSpace(avg.rgb, scaleParams.w);
+    if (useScaleSpace) {
+        avg.rgb = FromScaleSpace(avg.rgb, scaleParams.w);
+    }
 
     return avg;
 }

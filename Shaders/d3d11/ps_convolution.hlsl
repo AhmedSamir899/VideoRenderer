@@ -40,29 +40,52 @@ float4 main(PS_INPUT input) : SV_Target
     float4 lo = 1e6;
     float4 hi = -1e6;
     bool haveBounds = false;
+    const bool useScaleSpace = (scaleSpace > 0.5);
+    const bool useAR = (arStrength > 0.0);
 
-    [loop] for (int n = low; n < high; n++) {
-        float d = (n - pos + 0.5) * ss;
-        float w = filter(d);
-        ww += w;
+    if (useScaleSpace) {
+        [loop] for (int n = low; n < high; n++) {
+            float d = (n - pos + 0.5) * ss;
+            float w = filter(d);
+            ww += w;
 #if (AXIS == 0)
-        float4 c = tex.Sample(samp, float2((n + 0.5) * dxdy.x, input.Tex.y));
+            float4 c = tex.Sample(samp, float2((n + 0.5) * dxdy.x, input.Tex.y));
 #else
-        float4 c = tex.Sample(samp, float2(input.Tex.x, (n + 0.5) * dxdy.y));
+            float4 c = tex.Sample(samp, float2(input.Tex.x, (n + 0.5) * dxdy.y));
 #endif
-        c.rgb = ToScaleSpace(c.rgb, scaleSpace);
-        avg += w * c;
-        if (arStrength > 0.0 && abs(d) <= 1.0) {
-            lo = haveBounds ? min(lo, c) : c;
-            hi = haveBounds ? max(hi, c) : c;
-            haveBounds = true;
+            c.rgb = ToScaleSpace(c.rgb, scaleSpace);
+            avg += w * c;
+            if (useAR && abs(d) <= 1.0) {
+                lo = haveBounds ? min(lo, c) : c;
+                hi = haveBounds ? max(hi, c) : c;
+                haveBounds = true;
+            }
+        }
+    } else {
+        [loop] for (int n = low; n < high; n++) {
+            float d = (n - pos + 0.5) * ss;
+            float w = filter(d);
+            ww += w;
+#if (AXIS == 0)
+            float4 c = tex.Sample(samp, float2((n + 0.5) * dxdy.x, input.Tex.y));
+#else
+            float4 c = tex.Sample(samp, float2(input.Tex.x, (n + 0.5) * dxdy.y));
+#endif
+            avg += w * c;
+            if (useAR && abs(d) <= 1.0) {
+                lo = haveBounds ? min(lo, c) : c;
+                hi = haveBounds ? max(hi, c) : c;
+                haveBounds = true;
+            }
         }
     }
     avg /= ww;
     if (haveBounds) {
         avg = ApplyAntiRinging(avg, lo, hi, arStrength);
     }
-    avg.rgb = FromScaleSpace(avg.rgb, scaleSpace);
+    if (useScaleSpace) {
+        avg.rgb = FromScaleSpace(avg.rgb, scaleSpace);
+    }
 
     return avg;
 }

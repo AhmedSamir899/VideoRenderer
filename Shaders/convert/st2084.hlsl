@@ -8,7 +8,7 @@ static const float ST2084_c3 = (2392.0f / 4096.0f) * 32.0f;
 
 inline float4 ST2084ToLinear(float4 rgb, float factor)
 {
-    rgb = pow(rgb, 1.0 / ST2084_m2);
+    rgb = pow(max(rgb, 0.0), 1.0 / ST2084_m2);
     rgb = max(rgb - ST2084_c1, 0.0) / (ST2084_c2 - ST2084_c3 * rgb);
     rgb = pow(rgb, 1.0 / ST2084_m1);
     rgb *= factor;

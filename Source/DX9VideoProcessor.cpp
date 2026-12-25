@@ -986,7 +986,11 @@ void CDX9VideoProcessor::UpdateTexParams(int cdepth)
 {
 	switch (m_iTexFormat) {
 	case TEXFMT_AUTOINT:
-		m_InternalTexFmt = (cdepth > 8) ? D3DFMT_A2R10G10B10 : D3DFMT_X8R8G8B8;
+		if (NeedsHighPrecisionInternalTex()) {
+			m_InternalTexFmt = D3DFMT_A16B16G16R16F;
+		} else {
+			m_InternalTexFmt = (cdepth > 8) ? D3DFMT_A2R10G10B10 : D3DFMT_X8R8G8B8;
+		}
 		break;
 	case TEXFMT_8INT:    m_InternalTexFmt = D3DFMT_X8R8G8B8;      break;
 	case TEXFMT_10INT:   m_InternalTexFmt = D3DFMT_A2R10G10B10;   break;
@@ -2062,8 +2066,13 @@ void CDX9VideoProcessor::Configure(const Settings_t& config)
 		changeNumTextures = m_InternalTexFmt != D3DFMT_X8R8G8B8;
 	}
 	m_bAntiRinging = config.bAntiRinging;
-	m_bLinearDownscale = config.bLinearDownscale;
-	m_bSigmoidalUpscale = config.bSigmoidalUpscale;
+	if (config.bLinearDownscale != m_bLinearDownscale || config.bSigmoidalUpscale != m_bSigmoidalUpscale) {
+		m_bLinearDownscale = config.bLinearDownscale;
+		m_bSigmoidalUpscale = config.bSigmoidalUpscale;
+		if (m_iTexFormat == TEXFMT_AUTOINT) {
+			changeTextures = true;
+		}
+	}
 
 	if (config.iSwapEffect != m_iSwapEffect) {
 		m_iSwapEffect = config.iSwapEffect;
@@ -2766,27 +2775,31 @@ HRESULT CDX9VideoProcessor::ResizeShaderPass(IDirect3DTexture9* pTexture, IDirec
 	const int k = m_bInterpolateAt50pct ? 2 : 1;
 
 	int w1, h1;
-	bool downscaleX, downscaleY;
+	bool isPhysicalDownX, isPhysicalDownY;
 	IDirect3DPixelShader9* resizerX;
 	IDirect3DPixelShader9* resizerY;
 	if (m_iRotation == 90 || m_iRotation == 270) {
 		w1 = srcRect.Height();
 		h1 = srcRect.Width();
-		downscaleX = (w1 > k * w2);
-		downscaleY = (h1 > k * h2);
-		resizerX = (w1 == w2) ? nullptr : downscaleX ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
+		const bool useDownShaderX = (w1 > k * w2);
+		const bool useDownShaderY = (h1 > k * h2);
+		isPhysicalDownX = (w1 > w2);
+		isPhysicalDownY = (h1 > h2);
+		resizerX = (w1 == w2) ? nullptr : useDownShaderX ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
 		if (resizerX) {
-			resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
+			resizerY = (h1 == h2) ? nullptr : useDownShaderY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
 		} else {
-			resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p; // use X scaling here
+			resizerY = (h1 == h2) ? nullptr : useDownShaderY ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p; // use X scaling here
 		}
 	} else {
 		w1 = srcRect.Width();
 		h1 = srcRect.Height();
-		downscaleX = (w1 > k * w2);
-		downscaleY = (h1 > k * h2);
-		resizerX = (w1 == w2) ? nullptr : downscaleX ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
-		resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
+		const bool useDownShaderX = (w1 > k * w2);
+		const bool useDownShaderY = (h1 > k * h2);
+		isPhysicalDownX = (w1 > w2);
+		isPhysicalDownY = (h1 > h2);
+		resizerX = (w1 == w2) ? nullptr : useDownShaderX ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
+		resizerY = (h1 == h2) ? nullptr : useDownShaderY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
 	}
 
 	if (resizerX && resizerY) {
@@ -2798,7 +2811,7 @@ HRESULT CDX9VideoProcessor::ResizeShaderPass(IDirect3DTexture9* pTexture, IDirec
 		if (resizerX == resizerY) {
 			// one pass resize
 			hr = m_pD3DDevEx->SetRenderTarget(0, pRenderTarget);
-			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerX, m_iRotation, m_bFlip, downscaleX);
+			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerX, m_iRotation, m_bFlip, isPhysicalDownX || isPhysicalDownY);
 			DLogIf(FAILED(hr), L"CDX9VideoProcessor::ResizeShaderPass() : failed with error {}", HR2Str(hr));
 
 			return hr;
@@ -2827,22 +2840,22 @@ HRESULT CDX9VideoProcessor::ResizeShaderPass(IDirect3DTexture9* pTexture, IDirec
 
 		// resize width
 		hr = m_pD3DDevEx->SetRenderTarget(0, m_TexResize.pSurface);
-		hr = TextureResizeShader(pTexture, srcRect, resizeRect, resizerX, m_iRotation, m_bFlip, downscaleX);
+		hr = TextureResizeShader(pTexture, srcRect, resizeRect, resizerX, m_iRotation, m_bFlip, isPhysicalDownX);
 
 		// resize height
 		hr = m_pD3DDevEx->SetRenderTarget(0, pRenderTarget);
-		hr = TextureResizeShader(m_TexResize.pTexture, resizeRect, dstRect, resizerY, 0, false, downscaleY);
+		hr = TextureResizeShader(m_TexResize.pTexture, resizeRect, dstRect, resizerY, 0, false, isPhysicalDownY);
 	}
 	else {
 		hr = m_pD3DDevEx->SetRenderTarget(0, pRenderTarget);
 
 		if (resizerX) {
 			// one pass resize for width
-			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerX, m_iRotation, m_bFlip, downscaleX);
+			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerX, m_iRotation, m_bFlip, isPhysicalDownX);
 		}
 		else if (resizerY) {
 			// one pass resize for height
-			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerY, m_iRotation, m_bFlip, downscaleY);
+			hr = TextureResizeShader(pTexture, srcRect, dstRect, resizerY, m_iRotation, m_bFlip, isPhysicalDownY);
 		}
 		else {
 			// no resize

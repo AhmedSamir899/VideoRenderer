@@ -164,6 +164,9 @@ private:
 		return !m_bConvertToSdr && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
 			|| (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG && m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020));
 	}
+	bool NeedsHighPrecisionInternalTex() const {
+		return m_bLinearDownscale || m_bSigmoidalUpscale;
+	}
 	float GetScaleSpace(bool isDownscale) const {
 		if (IsHdrEncodedOutput() || m_InternalTexFmt != D3DFMT_A16B16G16R16F) {
 			return 0.0f;

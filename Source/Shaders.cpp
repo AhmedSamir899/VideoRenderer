@@ -636,6 +636,9 @@ HRESULT GetShaderConvertColor(
 	}
 
 	if (bSaturationOklab) {
+		if (!bDX11) {
+			code.append("#define OKLAB_PS3 1\n");
+		}
 		hr = GetDataFromResource(data, size, IDF_HLSL_OKLAB);
 		if (S_OK == hr) {
 			code.append((LPCSTR)data, size);
@@ -842,7 +845,7 @@ HRESULT GetShaderConvertColor(
 			"}\n"
 		);
 	}
-	else if (bLinearSaturation) {
+	else if (bLinearSaturation && !bSaturationOklab) {
 		// Saturation in linear light: the chrominance (RGB - Y, Y = linear luminance) is scaled and
 		// the linear luminance is left untouched. A channel that would go below 0 is handled by pulling
 		// the colour toward the gray of the same luminance, which keeps the hue (a saturated green stays

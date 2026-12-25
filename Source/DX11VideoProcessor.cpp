@@ -1123,18 +1123,31 @@ HRESULT CDX11VideoProcessor::MeasureHdrPeak(const Tex2D_t& tex, const CRect& rec
 
 	CRect r;
 	r.IntersectRect(rect, CRect(0, 0, tex.desc.Width, tex.desc.Height));
-	// Exclude Dolby Vision L5 active-area letterbox/pillarbox bars from histogram measurements.
-	if (m_Dovi.bValid && m_DoviExtensionMetadata.L5.present) {
+	// Map Dolby Vision L5 active-area offsets from the coded frame origin (0, 0, m_srcWidth, m_srcHeight) into r.
+	if (m_Dovi.bValid && m_DoviExtensionMetadata.L5.present && m_srcWidth > 0 && m_srcHeight > 0 && !m_srcRect.IsRectEmpty()) {
 		const auto& l5 = m_DoviExtensionMetadata.L5;
-		CRect active(
-			r.left + l5.left_offset,
-			r.top + l5.top_offset,
-			r.right - l5.right_offset,
-			r.bottom - l5.bottom_offset
+		CRect srcActive(
+			static_cast<LONG>(l5.left_offset),
+			static_cast<LONG>(l5.top_offset),
+			static_cast<LONG>(m_srcWidth) - static_cast<LONG>(l5.right_offset),
+			static_cast<LONG>(m_srcHeight) - static_cast<LONG>(l5.bottom_offset)
 		);
-		active.IntersectRect(active, r);
-		if (!active.IsRectEmpty()) {
-			r = active;
+		srcActive.IntersectRect(srcActive, m_srcRect);
+		if (!srcActive.IsRectEmpty()) {
+			const LONG srcW = m_srcRect.Width();
+			const LONG srcH = m_srcRect.Height();
+			const LONG dstW = r.Width();
+			const LONG dstH = r.Height();
+			CRect active(
+				r.left + MulDiv(srcActive.left - m_srcRect.left, dstW, srcW),
+				r.top + MulDiv(srcActive.top - m_srcRect.top, dstH, srcH),
+				r.left + MulDiv(srcActive.right - m_srcRect.left, dstW, srcW),
+				r.top + MulDiv(srcActive.bottom - m_srcRect.top, dstH, srcH)
+			);
+			active.IntersectRect(active, r);
+			if (!active.IsRectEmpty()) {
+				r = active;
+			}
 		}
 	}
 	if (r.IsRectEmpty()) {
@@ -3589,27 +3602,31 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 	const int k = m_bInterpolateAt50pct ? 2 : 1;
 
 	int w1, h1;
-	bool downscaleX, downscaleY;
+	bool isPhysicalDownX, isPhysicalDownY;
 	ID3D11PixelShader* resizerX;
 	ID3D11PixelShader* resizerY;
 	if (rotation == 90 || rotation == 270) {
 		w1 = srcRect.Height();
 		h1 = srcRect.Width();
-		downscaleX = (w1 > k * w2);
-		downscaleY = (h1 > k * h2);
-		resizerX = (w1 == w2) ? nullptr : downscaleX ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
+		const bool useDownShaderX = (w1 > k * w2);
+		const bool useDownShaderY = (h1 > k * h2);
+		isPhysicalDownX = (w1 > w2);
+		isPhysicalDownY = (h1 > h2);
+		resizerX = (w1 == w2) ? nullptr : useDownShaderX ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
 		if (resizerX) {
-			resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
+			resizerY = (h1 == h2) ? nullptr : useDownShaderY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
 		} else {
-			resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p; // use X scaling here
+			resizerY = (h1 == h2) ? nullptr : useDownShaderY ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p; // use X scaling here
 		}
 	} else {
 		w1 = srcRect.Width();
 		h1 = srcRect.Height();
-		downscaleX = (w1 > k * w2);
-		downscaleY = (h1 > k * h2);
-		resizerX = (w1 == w2) ? nullptr : downscaleX ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
-		resizerY = (h1 == h2) ? nullptr : downscaleY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
+		const bool useDownShaderX = (w1 > k * w2);
+		const bool useDownShaderY = (h1 > k * h2);
+		isPhysicalDownX = (w1 > w2);
+		isPhysicalDownY = (h1 > h2);
+		resizerX = (w1 == w2) ? nullptr : useDownShaderX ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
+		resizerY = (h1 == h2) ? nullptr : useDownShaderY ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p;
 	}
 
 	if (resizerX && resizerY) {
@@ -3620,7 +3637,7 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 
 		if (resizerX == resizerY) {
 			// one pass resize
-			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerX, rotation, m_bFlip, downscaleX);
+			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerX, rotation, m_bFlip, isPhysicalDownX || isPhysicalDownY);
 			DLogIf(FAILED(hr), L"CDX11VideoProcessor::ResizeShaderPass() : failed with error {}", HR2Str(hr));
 
 			return hr;
@@ -3648,18 +3665,18 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 		CRect resizeRect(dstRect.left, 0, dstRect.right, texHeight);
 
 		// First resize pass
-		hr = TextureResizeShader(Tex, m_TexResize.pTexture, srcRect, resizeRect, resizerX, rotation, m_bFlip, downscaleX);
+		hr = TextureResizeShader(Tex, m_TexResize.pTexture, srcRect, resizeRect, resizerX, rotation, m_bFlip, isPhysicalDownX);
 		// Second resize pass
-		hr = TextureResizeShader(m_TexResize, pRenderTarget, resizeRect, dstRect, resizerY, 0, false, downscaleY);
+		hr = TextureResizeShader(m_TexResize, pRenderTarget, resizeRect, dstRect, resizerY, 0, false, isPhysicalDownY);
 	}
 	else {
 		if (resizerX) {
 			// one pass resize for width
-			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerX, rotation, m_bFlip, downscaleX);
+			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerX, rotation, m_bFlip, isPhysicalDownX);
 		}
 		else if (resizerY) {
 			// one pass resize for height
-			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerY, rotation, m_bFlip, downscaleY);
+			hr = TextureResizeShader(Tex, pRenderTarget, srcRect, dstRect, resizerY, rotation, m_bFlip, isPhysicalDownY);
 		}
 		else {
 			// no resize

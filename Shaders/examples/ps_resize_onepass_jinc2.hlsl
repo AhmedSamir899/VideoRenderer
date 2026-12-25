@@ -1,4 +1,5 @@
 // jinc 2
+#include "../resize/anti_ringing.hlsl"
 
 Texture2D tex : register(t0);
 SamplerState samp : register(s0);
@@ -7,6 +8,9 @@ cbuffer PS_WH : register(b0)
 {
     float2 wh;
     float2 dxdy;
+    float2 scale;
+    float  arStrength;
+    float  scaleSpace;
 };
 
 struct PS_INPUT
@@ -17,8 +21,6 @@ struct PS_INPUT
 
 #define JINC2_WINDOW_SINC 0.416
 #define JINC2_SINC        0.985
-#define JINC2_AR_STRENGTH 0.8
-#define JINC2_AR_ENABLE   1
 
 static const float pi = acos(-1);
 static const float wa = JINC2_WINDOW_SINC * pi;
@@ -82,20 +84,38 @@ float4 main(PS_INPUT input) : SV_Target
     float3 c23 = tex.Sample(samp, tc + dx   + 2*dy).rgb;
     float3 c33 = tex.Sample(samp, tc + 2*dx + 2*dy).rgb;
 
+    if (scaleSpace > 0.5) {
+        c00 = ToScaleSpace(c00, scaleSpace);
+        c10 = ToScaleSpace(c10, scaleSpace);
+        c20 = ToScaleSpace(c20, scaleSpace);
+        c30 = ToScaleSpace(c30, scaleSpace);
+        c01 = ToScaleSpace(c01, scaleSpace);
+        c11 = ToScaleSpace(c11, scaleSpace);
+        c21 = ToScaleSpace(c21, scaleSpace);
+        c31 = ToScaleSpace(c31, scaleSpace);
+        c02 = ToScaleSpace(c02, scaleSpace);
+        c12 = ToScaleSpace(c12, scaleSpace);
+        c22 = ToScaleSpace(c22, scaleSpace);
+        c32 = ToScaleSpace(c32, scaleSpace);
+        c03 = ToScaleSpace(c03, scaleSpace);
+        c13 = ToScaleSpace(c13, scaleSpace);
+        c23 = ToScaleSpace(c23, scaleSpace);
+        c33 = ToScaleSpace(c33, scaleSpace);
+    }
+
     float3 color = mul(weights[0], float4x3(c00, c10, c20, c30));
     color += mul(weights[1], float4x3(c01, c11, c21, c31));
     color += mul(weights[2], float4x3(c02, c12, c22, c32));
     color += mul(weights[3], float4x3(c03, c13, c23, c33));
     color /= dot(mul(weights, float4(1, 1, 1, 1)), 1);
 
-#if JINC2_AR_ENABLE
-    // calc min/max samples
     float3 min_sample = min4(c11, c21, c12, c22);
     float3 max_sample = max4(c11, c21, c12, c22);
+    color = ApplyAntiRinging(float4(color, 1), float4(min_sample, 1), float4(max_sample, 1), arStrength).rgb;
 
-    // Anti-ringing
-    color = lerp(color, clamp(color, min_sample, max_sample), JINC2_AR_STRENGTH);
-#endif
+    if (scaleSpace > 0.5) {
+        color = FromScaleSpace(color, scaleSpace);
+    }
 
     return float4(color, 1);
 }
