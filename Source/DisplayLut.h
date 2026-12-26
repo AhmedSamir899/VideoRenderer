@@ -20,6 +20,11 @@ namespace DisplayLut
 	// RGB to XYZ for the given primaries and white point
 	inline bool RgbToXyz(const AutoProfile::Primaries_t& p, double m[3][3])
 	{
+		for (const float v : { p.rx, p.ry, p.gx, p.gy, p.bx, p.by, p.wx, p.wy }) {
+			if (!std::isfinite(v)) {
+				return false;
+			}
+		}
 		if (!(p.ry > 0 && p.gy > 0 && p.by > 0 && p.wy > 0)) {
 			return false;
 		}
@@ -88,7 +93,7 @@ namespace DisplayLut
 		return true;
 	}
 
-	// RGBA, red changes fastest. The video is taken as gamma 'gamma' (2.2, or 2.4 for BT.1886).
+	// RGBA, red changes fastest. The video is taken as gamma 'gamma' (2.2, or a plain 2.4 for dark-black displays).
 	inline bool BuildFromPrimaries(const AutoProfile::Primaries_t& display, const bool mapGamut, const float gamma, std::vector<float>& rgba)
 	{
 		double m[3][3] = { {1,0,0}, {0,1,0}, {0,0,1} };

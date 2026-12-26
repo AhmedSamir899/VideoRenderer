@@ -215,6 +215,7 @@ namespace AutoProfile {
 			if (budgetMs <= 0.0f || gpuMs < 0.0f || !std::isfinite(gpuMs)) {
 				return m_tier;
 			}
+			gpuMs = std::min(gpuMs, budgetMs * 4.0f); // one long stall (seek, shader compile) must not cost a tier
 			m_emaMs = m_hasSample ? (m_emaMs * 0.9f + gpuMs * 0.1f) : gpuMs;
 			m_hasSample = true;
 

@@ -129,13 +129,13 @@ static std::wstring ResolveColorProfilePath(const wchar_t* pName, PFN_GetColorDi
 	if (!pfnGetColorDir) {
 		return path;
 	}
-	DWORD dirChars = 0;
-	pfnGetColorDir(nullptr, nullptr, &dirChars);
-	if (dirChars == 0) {
+	DWORD dirBytes = 0;
+	pfnGetColorDir(nullptr, nullptr, &dirBytes);
+	if (dirBytes == 0) {
 		return path;
 	}
-	std::wstring dir(dirChars, L'\0');
-	if (!pfnGetColorDir(nullptr, dir.data(), &dirChars)) {
+	std::wstring dir(dirBytes / sizeof(wchar_t) + 1, L'\0');
+	if (!pfnGetColorDir(nullptr, dir.data(), &dirBytes)) {
 		return path;
 	}
 	// Strip trailing null(s) returned by GetColorDirectoryW

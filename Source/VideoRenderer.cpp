@@ -766,7 +766,8 @@ void CMpcVideoRenderer::OnWindowMove()
 	if (GetActive()) {
 		const HMONITOR hMon = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
 		if (hMon != m_hMon) {
-			if (m_Sets.bReinitByDisplay) {
+			// the auto profile reads ICC profile, primaries and luminance per monitor, which needs a re-init
+			if (m_Sets.bReinitByDisplay || (m_Sets.bAutoProfile && m_VideoProcessor->Type() == VP_DX11)) {
 				CAutoLock cRendererLock(&m_RendererLock);
 
 				Init(true);

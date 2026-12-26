@@ -76,8 +76,8 @@ float4 main(PS_INPUT input) : SV_Target
 
     if (texParams.z > 0.5) { // dithering is enabled in the settings
         pixel.rgb = ApplyTPDFDither(pixel.rgb, r1, r2, QUANTIZATION);
+        pixel.a = floor(pixel.a * QUANTIZATION + r1.r) / QUANTIZATION;
     }
-    pixel.a = floor(pixel.a * QUANTIZATION + r1.r) / QUANTIZATION;
 
     // 1 px divider line when split-screen A/B comparison is enabled
     if (effectParams.y > 0.0 && abs(input.Tex.x - effectParams.y) < 0.5 * texParams.x) {

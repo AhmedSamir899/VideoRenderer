@@ -405,8 +405,10 @@ HRESULT CDX11VideoProcessor::TextureResizeShader(
 		&& (m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp);
 	if (useEwaLut) {
 		ID3D11ShaderResourceView* pLutSRV = (m_iUpscaling == UPSCALE_EwaJinc3Sharp) ? m_pEwaJinc3SharpLutSRV.p : m_pEwaJinc3LutSRV.p;
-		m_pDeviceContext->PSSetShaderResources(1, 1, &pLutSRV);
-		m_pDeviceContext->PSSetSamplers(1, 1, &m_pSamplerLinearClamp.p);
+		if (pLutSRV) {
+			m_pDeviceContext->PSSetShaderResources(1, 1, &pLutSRV);
+			m_pDeviceContext->PSSetSamplers(1, 1, &m_pSamplerLinearClamp.p);
+		}
 	}
 
 	TextureBlt11(m_pDeviceContext, pRenderTargetView, VP, m_pVSimpleInputLayout, m_pVS_Simple, pPixelShader, Tex.pShaderResource, m_pSamplerPoint, m_pResizeShaderConstantBuffer, m_pVertexBuffer);
@@ -2009,17 +2011,17 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 							if (SUCCEEDED(pDXGIOutput->QueryInterface(IID_PPV_ARGS(&pDXGIOutput6)))) {
 								DXGI_OUTPUT_DESC1 desc1Out;
 								if (SUCCEEDED(pDXGIOutput6->GetDesc1(&desc1Out))) {
-									m_DisplayProfile.hdrEnabled = bHdrOutput;
+									m_DisplayProfile.hdrEnabled = m_bHdrDisplayModeEnabled; // Windows HDR state, not the swap chain format
 									m_DisplayProfile.acmEnabled = m_bACMEnabled;
 									m_DisplayProfile.hasLuminanceRange = true;
 									m_DisplayProfile.bitsPerColor = static_cast<int>(desc1Out.BitsPerColor);
 									m_DisplayProfile.minLuminanceNits = desc1Out.MinLuminance;
 									m_DisplayProfile.maxLuminanceNits = bHdrOutput
 										? AutoProfile::SanitizeHdrMaxNits(desc1Out.MaxLuminance)
-										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxLuminance, 300.0f, 80.0f, 1000.0f);
+										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxLuminance > 0.0f ? desc1Out.MaxLuminance : 300.0f, 300.0f, 80.0f, 1000.0f);
 									m_DisplayProfile.maxFullFrameNits = bHdrOutput
 										? desc1Out.MaxFullFrameLuminance
-										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxFullFrameLuminance, 300.0f, 80.0f, 1000.0f);
+										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxFullFrameLuminance > 0.0f ? desc1Out.MaxFullFrameLuminance : 300.0f, 300.0f, 80.0f, 1000.0f);
 									m_DisplayProfile.primaries = {
 										desc1Out.RedPrimary[0], desc1Out.RedPrimary[1],
 										desc1Out.GreenPrimary[0], desc1Out.GreenPrimary[1],
@@ -2032,8 +2034,9 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 											m_MaxDisplayLuminance = MaxLuminance;
 											m_pFilter->UpdateDisplayInfo();
 										}
-									} else {
+									} else if (m_MaxDisplayLuminance != 0) {
 										m_MaxDisplayLuminance = 0;
+										m_pFilter->UpdateDisplayInfo();
 									}
 								}
 							}
@@ -3427,7 +3430,7 @@ void CDX11VideoProcessor::RenderAbOriginal(ID3D11Texture2D* pBackBuffer)
 	if (SUCCEEDED(m_pDevice->CreateRenderTargetView(pBackBuffer, nullptr, &pBackView))) {
 		const float v = m_bHdrDisplayModeEnabled ? 0.58f : 1.0f; // PQ 0.58 is about 200 nits
 		const FLOAT line[4] = { v, v, v, 1.0f };
-		const D3D11_RECT rect = { split - 1, std::max<LONG>(m_videoRect.top, 0), split + 1,
+		const D3D11_RECT rect = { std::max<LONG>(split - 1, 0), std::max<LONG>(m_videoRect.top, 0), std::min<LONG>(split + 1, desc.Width),
 			std::min<LONG>(m_videoRect.bottom, desc.Height) };
 		m_pDeviceContext->ClearView(pBackView, line, &rect, 1);
 	}
@@ -3538,10 +3541,10 @@ void CDX11VideoProcessor::UpdateDisplayLut()
 
 	std::vector<float> data;
 	if (useIcc && DisplayLut::BuildFromIcc(m_sDisplayIccPath, gamma, data)) {
-		m_strDisplayLut = gamma != 2.2f ? L"ICC profile, BT.1886" : L"ICC profile";
+		m_strDisplayLut = gamma != 2.2f ? L"ICC profile, gamma 2.4" : L"ICC profile";
 	}
 	else if ((mapGamut || gamma != 2.2f) && DisplayLut::BuildFromPrimaries(p, mapGamut, gamma, data)) {
-		m_strDisplayLut = !mapGamut ? L"BT.1886" : gamma != 2.2f ? L"display gamut, BT.1886" : L"display gamut";
+		m_strDisplayLut = !mapGamut ? L"gamma 2.4" : gamma != 2.2f ? L"display gamut, gamma 2.4" : L"display gamut";
 	}
 	else {
 		return;
@@ -3676,7 +3679,8 @@ void CDX11VideoProcessor::UpdateAutoProfile()
 	content.bitDepth = m_iProfileBitDepth > 0 ? m_iProfileBitDepth : 8;
 	content.hdrPassthrough = IsHdrPassthroughActive();
 	if (m_srcRectWidth > 0 && !m_videoRect.IsRectEmpty()) {
-		content.scaleRatio = static_cast<float>(m_videoRect.Width()) / static_cast<float>(m_srcRectWidth);
+		const UINT shownSrcWidth = (m_iRotation == 90 || m_iRotation == 270) ? m_srcRectHeight : m_srcRectWidth;
+		content.scaleRatio = static_cast<float>(m_videoRect.Width()) / static_cast<float>(std::max(1u, shownSrcWidth));
 	}
 
 	AutoProfile::GpuProfile_t gpu = {};
@@ -5762,9 +5766,12 @@ HRESULT CDX11VideoProcessor::DrawStats(ID3D11Texture2D* pRenderTarget)
 		if (!IsDebandActive()) {
 			str.append(L" (not used for this video)");
 		}
-		else if (m_DebandTimed) {
-			str += std::format(L", GPU {:.2f} ms{}", m_DebandGpuMs, m_bAutoProfile ? L" (whole frame)" : L"");
+		else if (m_DebandTimed && !m_bAutoProfile) {
+			str += std::format(L", GPU {:.2f} ms", m_DebandGpuMs);
 		}
+	}
+	if (m_bAutoProfile && m_DebandTimed) {
+		str += std::format(L"\nAuto profile  : GPU {:.2f} ms (shader pipeline), tier {}", m_DebandGpuMs, m_GpuGovernor.Tier());
 	}
 	str.append(m_strStatsHDR);
 	if ((m_bSdrMeasureActive || m_bHdrLocalMeasureActive) && m_fHdrMeasuredPeakNits > 0.0f) {

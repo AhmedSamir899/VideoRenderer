@@ -188,7 +188,13 @@ namespace Lut3D {
 			return false;
 		}
 		float inv = 1.0f;
-		if (bitDepthHint == 12) {
+		if (bitDepthHint == 16) {
+			inv = 1.0f / 65535.0f;
+		}
+		else if (bitDepthHint == 14) {
+			inv = 1.0f / 16383.0f;
+		}
+		else if (bitDepthHint == 12) {
 			inv = 1.0f / 4095.0f;
 		} else if (bitDepthHint == 10) {
 			inv = 1.0f / 1023.0f;
@@ -243,6 +249,13 @@ namespace Lut3D {
 
 	inline void SampleTrilinear(const LutData_t& lut, float r, float g, float b, float outRgb[3])
 	{
+		if (lut.size < 2 || lut.rgba.size() < static_cast<size_t>(lut.size) * lut.size * lut.size * 4) {
+			outRgb[0] = outRgb[1] = outRgb[2] = 0.0f;
+			return;
+		}
+		r = std::isfinite(r) ? r : 0.0f;
+		g = std::isfinite(g) ? g : 0.0f;
+		b = std::isfinite(b) ? b : 0.0f;
 		const float maxIdx = static_cast<float>(lut.size - 1);
 		const float rf = std::clamp(r, 0.0f, 1.0f) * maxIdx;
 		const float gf = std::clamp(g, 0.0f, 1.0f) * maxIdx;

@@ -63,7 +63,7 @@ inline float3 SaturateOklab(float3 rgb, float s)
 	// Use a dynamic loop under D3D9 ps_3_0 (strict 512 arithmetic instruction limit)
 #ifdef OKLAB_PS3
 	[loop]
-	for (int i = 0; i < 6; i++) {
+	for (int i = 0; i < 10; i++) { // [loop] keeps the instruction count the same
 #else
 	[unroll]
 	for (int i = 0; i < 10; i++) {

@@ -438,7 +438,9 @@ HRESULT CVRMainPPage::OnActivate()
 		L"Performs SDR upscaling in sigmoidal light space to reduce bright-on-dark haloing.\n"
 		L"Uses 16-bit float internal textures in Auto mode.");
 	AddHint(IDC_CHECK_AUTOPROFILE,
-		L"Automatically chooses settings for the display. It does not apply ICC profiles.\n"
+		L"Automatically chooses settings per display, applies its ICC profile or gamut\n"
+		L"to SDR video (gamma 2.4 on dark-black screens). The boxes above still force\n"
+		L"their option on.\n"
 		L"anti-ringing, scaling space, precision, and HDR peak fallback based on the display.\n"
 		L"Direct3D 11 only.");
 	AddHint(IDC_COMBO2,

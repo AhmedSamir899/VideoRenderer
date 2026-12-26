@@ -130,7 +130,7 @@ float3 BT2390Tonemap(float3 color)
 	float3 ictcp = RGB_to_ICTCP(max(color, 0.0f));
 	float E1 = ictcp.x;
 	if (E1 <= 0.000001f)
-		return color;
+		return max(color, 0.0f);
 
 	float maxCLL_PQ = LinearToST2084(safeMaxCLL, 10000.0f).x;
 	float target_PQ = LinearToST2084(displayMaxNits, 10000.0f).x;
@@ -248,9 +248,19 @@ float3 ST209410Tonemap(float3 color)
 
 	float x_nits = 0.2627 * color.r + 0.6780 * color.g + 0.0593 * color.b;
 
-	float y_nits = (c1 + c2 * x_nits) / (1.0f + c3 * x_nits);
+	float curve_denom = 1.0f + c3 * x_nits;
+	float y_nits = (abs(curve_denom) > 1e-6f) ? (c1 + c2 * x_nits) / curve_denom : min(x_nits, displayMaxNits);
 
 	color.rgb *= (x_nits > 0.0f) ? (y_nits / x_nits) : 1.0f;
+
+	// the curve maps luminance, saturated colors can still exceed the display peak: desaturate them into range
+	color = max(color, 0.0f);
+	float peak = max(color.r, max(color.g, color.b));
+	if (peak > displayMaxNits) {
+		float Y = min(0.2627f * color.r + 0.6780f * color.g + 0.0593f * color.b, displayMaxNits);
+		float t = (displayMaxNits - Y) / max(1e-6f, peak - Y);
+		color = Y + (color - Y) * t;
+	}
 
 	return color;
 }
