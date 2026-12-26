@@ -423,8 +423,9 @@ HRESULT CVRMainPPage::OnActivate()
 		L"The detection needs about 7 frames to react (about 0.3 s at 24 fps).\n"
 		L"Direct3D 11 only.");
 	AddHint(IDC_CHECK_ABSPLIT,
-		L"Left half without, right half with the sharpen, grain and LUT effects.\n"
-		L"Saturation, debanding and scaling are the same on both sides.");
+		L"Left: without saturation, debanding, sharpen, grain, LUT,\n"
+		L"anti-ringing and linear/sigmoid scaling. Right: your settings.\n"
+		L"Uses about twice the GPU time.");
 	AddHint(IDC_EDIT_LUT,
 		L".cube or .3dl file, empty = none. Not used on HDR or Advanced Color displays.");
 	AddHint(IDC_CHECK_ANTIRINGING,
@@ -442,8 +443,7 @@ HRESULT CVRMainPPage::OnActivate()
 		L"Direct3D 11 only.");
 	AddHint(IDC_COMBO2,
 		L"Used to increase image size when the\n"
-		"DVXA2/D3D11 Video Processor is not used for resizing.\n"
-		L"On Direct3D 9 both EWA Jinc3 entries are the Jinc2m shader.");
+		"DVXA2/D3D11 Video Processor is not used for resizing.");
 	AddHint(IDC_COMBO3,
 		L"Used to reduce image size when the\n"
 		"DVXA2/D3D11 Video Processor is not used for resizing.");

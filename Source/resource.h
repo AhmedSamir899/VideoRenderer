@@ -51,6 +51,7 @@
 #define IDF_PS_9_CONVOL_LANCZOS_Y       661
 #define IDF_PS_9_HALFOU_TO_INTERLACE    670
 #define IDF_PS_9_FINAL_PASS             680
+#define IDF_PS_9_INTERP_EWAJINC3        690
 #define IDF_VS_11_SIMPLE                800
 #define IDF_PS_11_SIMPLE                801
 #define IDF_VS_11_GEOMETRY              802

@@ -37,6 +37,7 @@
 #include "EwaJincLut.h"
 #include "AutoProfile.h"
 #include "Lut3DLoader.h"
+#include "DisplayLut.h"
 
 #include <atomic>
 #include <vector>
@@ -106,6 +107,20 @@ private:
 	Tex2D_t m_TexConvertOutput;
 	Tex2D_t m_TexResize;        // for intermediate result of two-pass resize
 	Tex2D_t m_TexDeband;        // result of the debanding pass
+
+	// auto profile: LUT for the display, used when no user LUT is loaded
+	CComPtr<ID3D11Texture3D>          m_pDisplayLut;
+	CComPtr<ID3D11ShaderResourceView> m_pDisplayLutSRV;
+	std::wstring   m_sDisplayIccPath;
+	std::wstring   m_sDisplayLutKey;
+	const wchar_t* m_strDisplayLut = nullptr;
+	void UpdateDisplayLut();
+
+	// A/B split: the left part is rendered a second time without the enhancements
+	Tex2D_t m_TexAbOriginal;
+	bool m_bAbBypass = false;
+	bool m_bSkipDisplayLut = false; // screenshots keep the video colors
+	void RenderAbOriginal(ID3D11Texture2D* pBackBuffer);
 	Tex2D_t m_TexFadeSmall;     // small copy of the frame for the fade detection
 	CComPtr<ID3D11Texture2D> m_pFadeStaging[3]; // CPU readable copies, read two frames later to avoid stalling the GPU
 	std::vector<float> m_FadeLuma; // luma of the copy that was read back
@@ -439,7 +454,7 @@ private:
 			|| (m_bConvertToSdr && !IsHdrPassthroughActive() && SourceIsHDR10orHLG());
 	}
 	bool EffectiveAntiRinging() const {
-		return m_bAntiRinging || (m_bAutoProfile && m_ResolvedProfile.useAntiRinging);
+		return !m_bAbBypass && (m_bAntiRinging || (m_bAutoProfile && m_ResolvedProfile.useAntiRinging));
 	}
 	bool EffectiveLinearDownscale() const {
 		return m_bLinearDownscale || (m_bAutoProfile && m_ResolvedProfile.useLinearDownscale);
@@ -462,14 +477,17 @@ private:
 	bool IsLut3DAllowed() const {
 		return !m_bHdrDisplayModeEnabled && !m_bACMEnabled;
 	}
+	// sharpen and grain are made for SDR values, not for PQ/HLG output
+	bool AllowSdrPostFx() const {
+		return !IsHdrEncodedOutput() && !m_bVPUseRTXVideoHDR;
+	}
 	bool HasFinalPassEffects() const {
 		return (m_pLut3DSRV && IsLut3DAllowed())
-			|| m_fFilmGrainStrength > 0.0f
-			|| m_fCasSharpness > 0.0f
-			|| m_fAbSplitX > 0.0f;
+			|| (m_pDisplayLutSRV && IsLut3DAllowed())
+			|| (AllowSdrPostFx() && (m_fFilmGrainStrength > 0.0f || m_fCasSharpness > 0.0f));
 	}
 	float GetScaleSpace(bool isDownscale) const {
-		if (IsHdrEncodedOutput() || m_InternalTexFmt != DXGI_FORMAT_R16G16B16A16_FLOAT) {
+		if (m_bAbBypass || IsHdrEncodedOutput() || m_InternalTexFmt != DXGI_FORMAT_R16G16B16A16_FLOAT) {
 			return 0.0f;
 		}
 		if (isDownscale && EffectiveLinearDownscale()) {

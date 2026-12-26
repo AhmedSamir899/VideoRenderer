@@ -101,6 +101,8 @@ private:
 	PS_DOVI_POLY_CURVE m_DoviReshapePolyCurves[3] = {};
 
 	CComPtr<IDirect3DPixelShader9> m_pShaderUpscaleX;
+	CComPtr<IDirect3DTexture9>     m_pEwaJincLut; // weights of the current EWA Jinc3 upscaler
+	HRESULT CreateEwaJincLut(const double blur);
 	CComPtr<IDirect3DPixelShader9> m_pShaderUpscaleY;
 	CComPtr<IDirect3DPixelShader9> m_pShaderDownscaleX;
 	CComPtr<IDirect3DPixelShader9> m_pShaderDownscaleY;

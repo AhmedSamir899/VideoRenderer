@@ -28,6 +28,7 @@
 #include "VideoRenderer.h"
 #include "Version.h"
 #include "DX9VideoProcessor.h"
+#include "EwaJincLut.h"
 #include "Utils/CPUInfo.h"
 
 #include "../external/minhook/include/MinHook.h"
@@ -39,8 +40,8 @@ static const ScalingShaderResId s_Upscaling9ResIDs[UPSCALE_COUNT] = {
 	{IDF_PS_9_INTERP_LANCZOS2_X,  IDF_PS_9_INTERP_LANCZOS2_Y,  L"Lanczos2"          },
 	{IDF_PS_9_INTERP_LANCZOS3_X,  IDF_PS_9_INTERP_LANCZOS3_Y,  L"Lanczos3"          },
 	{IDF_PS_9_INTERP_JINC2,       IDF_PS_9_INTERP_JINC2,       L"Jinc2m"            },
-	{IDF_PS_9_INTERP_JINC2,       IDF_PS_9_INTERP_JINC2,       L"EWA Jinc3 (Jinc2m)"},
-	{IDF_PS_9_INTERP_JINC2,       IDF_PS_9_INTERP_JINC2,       L"EWA Jinc3 Sharp (Jinc2m)"},
+	{IDF_PS_9_INTERP_EWAJINC3,    IDF_PS_9_INTERP_EWAJINC3,    L"EWA Jinc3"         },
+	{IDF_PS_9_INTERP_EWAJINC3,    IDF_PS_9_INTERP_EWAJINC3,    L"EWA Jinc3 Sharp"         },
 };
 
 static const ScalingShaderResId s_Downscaling9ResIDs[DOWNSCALE_COUNT] = {
@@ -747,6 +748,7 @@ void CDX9VideoProcessor::ReleaseDevice()
 
 	m_pPS_PQtoSDR.Release();
 
+	m_pEwaJincLut.Release();
 	m_pShaderUpscaleX.Release();
 	m_pShaderUpscaleY.Release();
 	m_pShaderDownscaleX.Release();
@@ -2332,13 +2334,47 @@ void CDX9VideoProcessor::UpdatePostScaleTexures()
 	//UpdateStatsPostProc();
 }
 
+HRESULT CDX9VideoProcessor::CreateEwaJincLut(const double blur)
+{
+	const std::vector<float> data = EwaJinc::BuildLut(blur, EwaJinc::LUT_SIZE);
+
+	// D3D9Ex has no managed pool: fill a system memory texture and copy it
+	CComPtr<IDirect3DTexture9> pStaging;
+	HRESULT hr = m_pD3DDevEx->CreateTexture(EwaJinc::LUT_SIZE, 1, 1, 0, D3DFMT_R32F, D3DPOOL_SYSTEMMEM, &pStaging, nullptr);
+	if (FAILED(hr)) {
+		return hr;
+	}
+	D3DLOCKED_RECT lr;
+	hr = pStaging->LockRect(0, &lr, nullptr, 0);
+	if (FAILED(hr)) {
+		return hr;
+	}
+	memcpy(lr.pBits, data.data(), data.size() * sizeof(float));
+	pStaging->UnlockRect(0);
+
+	hr = m_pD3DDevEx->CreateTexture(EwaJinc::LUT_SIZE, 1, 1, 0, D3DFMT_R32F, D3DPOOL_DEFAULT, &m_pEwaJincLut, nullptr);
+	if (SUCCEEDED(hr)) {
+		hr = m_pD3DDevEx->UpdateTexture(pStaging, m_pEwaJincLut);
+		if (FAILED(hr)) {
+			m_pEwaJincLut.Release();
+		}
+	}
+	return hr;
+}
+
 void CDX9VideoProcessor::UpdateUpscalingShaders()
 {
 	m_pShaderUpscaleX.Release();
 	m_pShaderUpscaleY.Release();
+	m_pEwaJincLut.Release();
 
 	if (m_iUpscaling != UPSCALE_Nearest) {
-		EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleX, s_Upscaling9ResIDs[m_iUpscaling].shaderX));
+		const bool ewa = m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp;
+		if (!ewa || FAILED(CreateEwaJincLut(m_iUpscaling == UPSCALE_EwaJinc3 ? EwaJinc::BLUR_LANCZOS : EwaJinc::BLUR_LANCZOSSHARP))
+				|| FAILED(CreatePShaderFromResource(&m_pShaderUpscaleX, s_Upscaling9ResIDs[m_iUpscaling].shaderX))) {
+			m_pEwaJincLut.Release();
+			EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleX, ewa ? IDF_PS_9_INTERP_JINC2 : s_Upscaling9ResIDs[m_iUpscaling].shaderX));
+		}
 		if (m_iUpscaling == UPSCALE_Jinc2 || m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp) {
 			m_pShaderUpscaleY = m_pShaderUpscaleX;
 		} else {
@@ -3308,8 +3344,19 @@ HRESULT CDX9VideoProcessor::TextureResizeShader(
 	hr = m_pD3DDevEx->SetPixelShader(pShader);
 
 	hr = m_pD3DDevEx->SetTexture(0, pTexture);
+	const bool useEwaLut = m_pEwaJincLut && pShader == m_pShaderUpscaleX;
+	if (useEwaLut) {
+		m_pD3DDevEx->SetTexture(1, m_pEwaJincLut);
+		m_pD3DDevEx->SetSamplerState(1, D3DSAMP_MINFILTER, D3DTEXF_POINT);
+		m_pD3DDevEx->SetSamplerState(1, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+		m_pD3DDevEx->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
+		m_pD3DDevEx->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
+	}
 	hr = TextureBlt(m_pD3DDevEx, v, D3DTEXF_POINT);
 	m_pD3DDevEx->SetPixelShader(nullptr);
+	if (useEwaLut) {
+		m_pD3DDevEx->SetTexture(1, nullptr);
+	}
 
 	return hr;
 }
