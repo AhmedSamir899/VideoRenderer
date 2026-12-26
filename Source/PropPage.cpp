@@ -439,7 +439,7 @@ HRESULT CVRMainPPage::OnActivate()
 		L"Uses 16-bit float internal textures in Auto mode.");
 	AddHint(IDC_CHECK_AUTOPROFILE,
 		L"Automatically chooses settings per display, applies its ICC profile or gamut\n"
-		L"to SDR video (gamma 2.4 on dark-black screens). The boxes above still force\n"
+		L"to SDR video (BT.1886 on dark-black screens). The boxes above still force\n"
 		L"their option on.\n"
 		L"anti-ringing, scaling space, precision, and HDR peak fallback based on the display.\n"
 		L"Direct3D 11 only.");

@@ -93,8 +93,20 @@ namespace DisplayLut
 		return true;
 	}
 
-	// RGBA, red changes fastest. The video is taken as gamma 'gamma' (2.2, or a plain 2.4 for dark-black displays).
-	inline bool BuildFromPrimaries(const AutoProfile::Primaries_t& display, const bool mapGamut, const float gamma, std::vector<float>& rgba)
+	// Video code value to light, relative to the display's own black. With gamma 2.4 this is BT.1886,
+	// blackRatio = black level / white level of the display; 0 gives a plain 2.4 power curve.
+	inline double Linearize(const double v, const float gamma, const double blackRatio)
+	{
+		if (gamma < 2.3f || !(blackRatio > 0.0 && blackRatio < 0.5)) {
+			return std::pow(v, double(gamma));
+		}
+		const double k = std::pow(blackRatio, 1.0 / 2.4);
+		const double light = std::pow(1.0 - k, 2.4) * std::pow(v + k / (1.0 - k), 2.4);
+		return std::clamp((light - blackRatio) / (1.0 - blackRatio), 0.0, 1.0);
+	}
+
+	// RGBA, red changes fastest. The video is taken as gamma 'gamma' (2.2, or BT.1886 for dark-black displays).
+	inline bool BuildFromPrimaries(const AutoProfile::Primaries_t& display, const bool mapGamut, const float gamma, std::vector<float>& rgba, const double blackRatio = 0.0)
 	{
 		double m[3][3] = { {1,0,0}, {0,1,0}, {0,0,1} };
 		if (mapGamut && !Bt709ToDisplay(display, m)) {
@@ -108,7 +120,7 @@ namespace DisplayLut
 					const unsigned idx[3] = { r, g, b };
 					double lin[3];
 					for (int i = 0; i < 3; i++) {
-						lin[i] = std::pow(idx[i] / double(SIZE - 1), double(gamma));
+						lin[i] = Linearize(idx[i] / double(SIZE - 1), gamma, blackRatio);
 					}
 					for (int i = 0; i < 3; i++) {
 						const double v = m[i][0] * lin[0] + m[i][1] * lin[1] + m[i][2] * lin[2];
@@ -123,7 +135,7 @@ namespace DisplayLut
 
 #ifdef _WIN32
 	// Uses the Windows color engine: BT.709 (through sRGB) to the display profile.
-	inline bool BuildFromIcc(const std::wstring& path, const float gamma, std::vector<float>& rgba)
+	inline bool BuildFromIcc(const std::wstring& path, const float gamma, std::vector<float>& rgba, const double blackRatio = 0.0)
 	{
 		wchar_t srgb[MAX_PATH] = {};
 		DWORD srgbSize = sizeof(srgb);
@@ -143,8 +155,8 @@ namespace DisplayLut
 			if (transform) {
 				std::vector<COLOR> in(static_cast<size_t>(SIZE) * SIZE * SIZE), out(in.size());
 				// video code value -> linear light -> sRGB code value, which the sRGB profile decodes again
-				auto encode = [gamma](unsigned i) {
-					const double lin = std::pow(i / double(SIZE - 1), double(gamma));
+				auto encode = [gamma, blackRatio](unsigned i) {
+					const double lin = Linearize(i / double(SIZE - 1), gamma, blackRatio);
 					const double v = lin <= 0.0031308 ? lin * 12.92 : 1.055 * std::pow(lin, 1.0 / 2.4) - 0.055;
 					return static_cast<WORD>(std::lround(std::clamp(v, 0.0, 1.0) * 65535.0));
 				};

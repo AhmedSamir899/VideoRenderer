@@ -394,6 +394,11 @@ private:
 	HRESULT InitHdrMeasure();
 	void ReleaseHdrMeasure();
 	HRESULT MeasureHdrPeak(const Tex2D_t& tex, const CRect& rect);
+	// geometry of the texture given to MeasureHdrPeak(): where the whole picture is and how it was turned
+	CRect m_measurePicture;
+	int   m_measureRotation = 0;
+	bool  m_measureFlip = false;
+	void CropMeasureRect(CRect& r, const PictureArea_t& area) const;
 	void ReadHdrMeasureStats();
 	void SetShaderLuminanceParams();
 

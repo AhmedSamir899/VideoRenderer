@@ -1168,6 +1168,22 @@ void CDX11VideoProcessor::ReleaseHdrMeasure()
 
 // Measures the frame the conversion is about to process and leaves the smoothed peak in
 // m_pHdrStateBuffer, where the measuring variant of the conversion shader picks it up.
+void CDX11VideoProcessor::CropMeasureRect(CRect& r, const PictureArea_t& area) const
+{
+	const PictureArea_t out = MapAreaToOutput(area, m_measureRotation, m_measureFlip);
+	const CRect& p = m_measurePicture; // may be larger than r when the picture is zoomed past the window
+	CRect active(
+		p.left + std::lround(out.left * p.Width()),
+		p.top + std::lround(out.top * p.Height()),
+		p.left + std::lround(out.right * p.Width()),
+		p.top + std::lround(out.bottom * p.Height())
+	);
+	active.IntersectRect(active, r);
+	if (!active.IsRectEmpty()) {
+		r = active;
+	}
+}
+
 HRESULT CDX11VideoProcessor::MeasureHdrPeak(const Tex2D_t& tex, const CRect& rect)
 {
 	if (!(m_bSdrMeasureActive || m_bHdrLocalMeasureActive) || !m_pHdrStateBuffer || !tex.pShaderResource) {
@@ -1176,7 +1192,7 @@ HRESULT CDX11VideoProcessor::MeasureHdrPeak(const Tex2D_t& tex, const CRect& rec
 
 	CRect r;
 	r.IntersectRect(rect, CRect(0, 0, tex.desc.Width, tex.desc.Height));
-	// Map Dolby Vision L5 active-area offsets from the coded frame origin (0, 0, m_srcWidth, m_srcHeight) into r.
+	// Dolby Vision L5 offsets and the detected area describe the unrotated picture
 	if (m_Dovi.bValid && m_DoviExtensionMetadata.L5.present && m_srcWidth > 0 && m_srcHeight > 0 && !m_srcRect.IsRectEmpty()) {
 		const auto& l5 = m_DoviExtensionMetadata.L5;
 		CRect srcActive(
@@ -1187,34 +1203,17 @@ HRESULT CDX11VideoProcessor::MeasureHdrPeak(const Tex2D_t& tex, const CRect& rec
 		);
 		srcActive.IntersectRect(srcActive, m_srcRect);
 		if (!srcActive.IsRectEmpty()) {
-			const LONG srcW = m_srcRect.Width();
-			const LONG srcH = m_srcRect.Height();
-			const LONG dstW = r.Width();
-			const LONG dstH = r.Height();
-			CRect active(
-				r.left + MulDiv(srcActive.left - m_srcRect.left, dstW, srcW),
-				r.top + MulDiv(srcActive.top - m_srcRect.top, dstH, srcH),
-				r.left + MulDiv(srcActive.right - m_srcRect.left, dstW, srcW),
-				r.top + MulDiv(srcActive.bottom - m_srcRect.top, dstH, srcH)
-			);
-			active.IntersectRect(active, r);
-			if (!active.IsRectEmpty()) {
-				r = active;
-			}
+			const float w = static_cast<float>(m_srcRect.Width());
+			const float h = static_cast<float>(m_srcRect.Height());
+			CropMeasureRect(r, { (srcActive.left - m_srcRect.left) / w, (srcActive.top - m_srcRect.top) / h,
+				(srcActive.right - m_srcRect.left) / w, (srcActive.bottom - m_srcRect.top) / h });
 		}
 	}
-	else if (m_ActiveAreaDetector.Current().IsFull() == false && !r.IsRectEmpty()) {
+	else if (!m_ActiveAreaDetector.Current().IsFull()) {
 		const auto aa = m_ActiveAreaDetector.Current();
-		CRect active(
-			r.left + MulDiv(static_cast<int>(aa.left), r.Width(), CActiveAreaDetector::WIDTH),
-			r.top + MulDiv(static_cast<int>(aa.top), r.Height(), CActiveAreaDetector::HEIGHT),
-			r.left + MulDiv(static_cast<int>(aa.right), r.Width(), CActiveAreaDetector::WIDTH),
-			r.top + MulDiv(static_cast<int>(aa.bottom), r.Height(), CActiveAreaDetector::HEIGHT)
-		);
-		active.IntersectRect(active, r);
-		if (!active.IsRectEmpty()) {
-			r = active;
-		}
+		constexpr float W = CActiveAreaDetector::WIDTH;
+		constexpr float H = CActiveAreaDetector::HEIGHT;
+		CropMeasureRect(r, { aa.left / W, aa.top / H, aa.right / W, aa.bottom / H });
 	}
 	if (r.IsRectEmpty()) {
 		return S_FALSE;
@@ -1606,12 +1605,13 @@ void CDX11VideoProcessor::UpdateScalingStrings()
 		w1 = m_srcRectWidth;
 		h1 = m_srcRectHeight;
 	}
+	const bool ewa = m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp;
 	m_strShaderX = (w1 == w2) ? nullptr
-		: (w1 > k * w2)
+		: (w1 > k * w2 || (ewa && w1 > w2))
 		? s_Downscaling11ResIDs[m_iDownscaling].description
 		: s_Upscaling11ResIDs[m_iUpscaling].description;
 	m_strShaderY = (h1 == h2) ? nullptr
-		: (h1 > k * h2)
+		: (h1 > k * h2 || (ewa && h1 > h2))
 		? s_Downscaling11ResIDs[m_iDownscaling].description
 		: s_Upscaling11ResIDs[m_iUpscaling].description;
 }
@@ -3522,10 +3522,12 @@ void CDX11VideoProcessor::UpdateDisplayLut()
 	const bool mapGamut = wanted && m_ResolvedProfile.colorMgmt == AutoProfile::ColorMgmtMode::WideGamutOklab;
 	const float gamma = (wanted && m_ResolvedProfile.targetGamma == AutoProfile::TargetGamma::Bt1886) ? 2.4f : 2.2f;
 	const bool needed = useIcc || mapGamut || gamma != 2.2f;
+	const double blackRatio = (gamma != 2.2f && m_DisplayProfile.maxLuminanceNits > 0.0f)
+		? std::max(0.0f, m_DisplayProfile.minLuminanceNits) / m_DisplayProfile.maxLuminanceNits : 0.0;
 
 	const auto& p = m_DisplayProfile.primaries;
 	const std::wstring key = needed
-		? std::format(L"{}|{}|{}|{} {} {} {} {} {} {} {}", useIcc ? m_sDisplayIccPath : L"", mapGamut, gamma,
+		? std::format(L"{}|{}|{}|{}|{} {} {} {} {} {} {} {}", useIcc ? m_sDisplayIccPath : L"", mapGamut, gamma, blackRatio,
 			p.rx, p.ry, p.gx, p.gy, p.bx, p.by, p.wx, p.wy)
 		: std::wstring();
 	if (key == m_sDisplayLutKey) {
@@ -3540,11 +3542,11 @@ void CDX11VideoProcessor::UpdateDisplayLut()
 	}
 
 	std::vector<float> data;
-	if (useIcc && DisplayLut::BuildFromIcc(m_sDisplayIccPath, gamma, data)) {
-		m_strDisplayLut = gamma != 2.2f ? L"ICC profile, gamma 2.4" : L"ICC profile";
+	if (useIcc && DisplayLut::BuildFromIcc(m_sDisplayIccPath, gamma, data, blackRatio)) {
+		m_strDisplayLut = gamma != 2.2f ? L"ICC profile, BT.1886" : L"ICC profile";
 	}
-	else if ((mapGamut || gamma != 2.2f) && DisplayLut::BuildFromPrimaries(p, mapGamut, gamma, data)) {
-		m_strDisplayLut = !mapGamut ? L"gamma 2.4" : gamma != 2.2f ? L"display gamut, gamma 2.4" : L"display gamut";
+	else if ((mapGamut || gamma != 2.2f) && DisplayLut::BuildFromPrimaries(p, mapGamut, gamma, data, blackRatio)) {
+		m_strDisplayLut = !mapGamut ? L"BT.1886" : gamma != 2.2f ? L"display gamut, BT.1886" : L"display gamut";
 	}
 	else {
 		return;
@@ -3986,6 +3988,7 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 	const int h2 = dstRect.Height();
 	const int k = m_bInterpolateAt50pct ? 2 : 1;
 
+	const bool ewa = m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp;
 	int w1, h1;
 	bool isPhysicalDownX, isPhysicalDownY;
 	ID3D11PixelShader* resizerX;
@@ -3993,8 +3996,8 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 	if (rotation == 90 || rotation == 270) {
 		w1 = srcRect.Height();
 		h1 = srcRect.Width();
-		const bool useDownShaderX = (w1 > k * w2);
-		const bool useDownShaderY = (h1 > k * h2);
+		const bool useDownShaderX = (w1 > k * w2) || (ewa && w1 > w2);
+		const bool useDownShaderY = (h1 > k * h2) || (ewa && h1 > h2);
 		isPhysicalDownX = (w1 > w2);
 		isPhysicalDownY = (h1 > h2);
 		resizerX = (w1 == w2) ? nullptr : useDownShaderX ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
@@ -4006,8 +4009,8 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 	} else {
 		w1 = srcRect.Width();
 		h1 = srcRect.Height();
-		const bool useDownShaderX = (w1 > k * w2);
-		const bool useDownShaderY = (h1 > k * h2);
+		const bool useDownShaderX = (w1 > k * w2) || (ewa && w1 > w2);
+		const bool useDownShaderY = (h1 > k * h2) || (ewa && h1 > h2);
 		isPhysicalDownX = (w1 > w2);
 		isPhysicalDownY = (h1 > h2);
 		resizerX = (w1 == w2) ? nullptr : useDownShaderX ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
@@ -4563,7 +4566,12 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			m_bVPScalingUseShaders = rSrc.Width() != dstRect.Width() || rSrc.Height() != dstRect.Height();
 		}
 
-		if (rSrc != dstRect || rotation != 0) {
+		const bool resized = rSrc != dstRect || rotation != 0;
+		m_measurePicture = dstRect;
+		m_measureRotation = resized ? rotation : 0;
+		m_measureFlip = resized && m_bFlip;
+
+		if (resized) {
 			hr = ResizeShaderPass(*pInputTexture, pRT, rSrc, dstRect, rotation);
 		} else {
 			pTex = pInputTexture; // Hmm

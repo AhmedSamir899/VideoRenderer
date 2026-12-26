@@ -153,3 +153,23 @@ private:
 	Rect_t m_candidate  = {};
 	int    m_agreeCount = 0;
 };
+
+// A part of the picture, as fractions 0..1 of its width and height.
+struct PictureArea_t {
+	float left = 0.0f, top = 0.0f, right = 1.0f, bottom = 1.0f;
+};
+
+// Where an area of the unrotated picture ends up on screen: flipped first, then rotated clockwise,
+// the same order as FillVertices().
+inline PictureArea_t MapAreaToOutput(PictureArea_t a, const int rotation, const bool flip)
+{
+	if (flip) {
+		a = { 1.0f - a.right, a.top, 1.0f - a.left, a.bottom };
+	}
+	switch (rotation) {
+	case 90:  return { 1.0f - a.bottom, a.left, 1.0f - a.top, a.right };
+	case 180: return { 1.0f - a.right, 1.0f - a.bottom, 1.0f - a.left, 1.0f - a.top };
+	case 270: return { a.top, 1.0f - a.right, a.bottom, 1.0f - a.left };
+	default:  return a;
+	}
+}
