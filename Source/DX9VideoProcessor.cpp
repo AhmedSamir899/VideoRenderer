@@ -1225,7 +1225,8 @@ BOOL CDX9VideoProcessor::InitMediaType(const CMediaType* pmt)
 	if (m_srcExFmt.VideoTransferMatrix == VIDEOTRANSFERMATRIX_YCgCo || m_Dovi.bValid) {
 		disableDXVA2 = true;
 	}
-	if (m_iSaturationMode >= SATMODE_LinearLight && FmtParams.D3DFormat != D3DFMT_UNKNOWN && !IsHdrEncodedOutput()) {
+	m_bShaderVPWanted = NeedsShaderVP();
+	if (m_bShaderVPWanted && FmtParams.D3DFormat != D3DFMT_UNKNOWN) {
 		// DXVA2 applies saturation in the driver, so the shader video processor is needed
 		disableDXVA2 = true;
 	}
@@ -2131,6 +2132,10 @@ void CDX9VideoProcessor::Configure(const Settings_t& config)
 	if (changeWindow) {
 		EXECUTE_ASSERT(S_OK == m_pFilter->Init(true));
 		return;
+	}
+
+	if (!m_Dovi.bValid && NeedsShaderVP() != m_bShaderVPWanted) {
+		changeVP = true;
 	}
 
 	if (m_Dovi.bValid) {
@@ -3575,7 +3580,10 @@ STDMETHODIMP CDX9VideoProcessor::SetProcAmpValues(DWORD dwFlags, DXVA2_ProcAmpVa
 		}
 
 		m_DXVA2VP.SetProcAmpValues(m_DXVA2ProcAmpValues);
-		if (!m_DXVA2VP.IsReady()) {
+		if (!m_Dovi.bValid && NeedsShaderVP() != m_bShaderVPWanted) {
+			InitMediaType(&m_pFilter->m_inputMT); // switch between DXVA2 and the shader video processor
+		}
+		else if (!m_DXVA2VP.IsReady()) {
 			SetShaderConvertColorParams();
 		}
 	}

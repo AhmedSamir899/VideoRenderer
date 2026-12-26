@@ -32,7 +32,7 @@
 #define BINS_PER_THREAD (HIST_BINS / GROUP_SIZE)
 #define STATE_HEAD 5
 #define WINDOW_SIZE 512 // must match kHdrWindowFrames in DX11VideoProcessor.cpp
-#define BLACK_CUTOFF_BIN 10 // ~1% PQ: exclude near-black letterbox bars from average/min stats
+#define BLACK_CUTOFF_BIN 10 // ~1% PQ: near-black is ignored for the minimum only
 
 RWStructuredBuffer<uint> hist : register(u0);
 RWStructuredBuffer<float4> state : register(u1);
@@ -65,12 +65,11 @@ void main(uint tid : SV_GroupIndex)
 		const uint n = hist[bin];
 		hist[bin] = 0; // ready for the next frame
 		gsBin[bin] = n;
-		if (bin >= BLACK_CUTOFF_BIN) {
-			total += n;
-			// mean of max(R,G,B) in nits, taken over the bin centers (excluding near-black bars)
-			weighted += n * ST2084ToLinear(bin / (float)(HIST_BINS - 1), 10000.0f).x;
-			weightedPQ += n * (bin / (float)(HIST_BINS - 1));
-		}
+		total += n;
+		// mean of max(R,G,B) in nits, taken over the bin centers. Black picture content counts,
+		// black bars are already cut off by the active area detection.
+		weighted += n * ST2084ToLinear(bin / (float)(HIST_BINS - 1), 10000.0f).x;
+		weightedPQ += n * (bin / (float)(HIST_BINS - 1));
 	}
 	gsCount[tid] = total;
 	gsWeighted[tid] = weighted;
@@ -111,7 +110,7 @@ void main(uint tid : SV_GroupIndex)
 
 	// The same from the bottom (starting above black cutoff), for the darkest active value
 	float below = 0.0f;
-	int minBin = HIST_BINS - 1;
+	int minBin = 0; // stays 0 when nothing is above the cutoff
 	for (int c = BLACK_CUTOFF_BIN; c < HIST_BINS; c++) {
 		below += gsBin[c];
 		if (below > allowed) {

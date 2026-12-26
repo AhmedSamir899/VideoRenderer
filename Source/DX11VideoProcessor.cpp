@@ -1019,7 +1019,7 @@ float CDX11VideoProcessor::GetSdrToneMappingPeak() const
 
 // Tuning of the per-frame peak measurement
 constexpr UINT  kHdrHistBins       = 1024;    // must match HIST_BINS in cs_hdr_hist.hlsl and cs_hdr_resolve.hlsl
-constexpr float kHdrPeakFraction   = 5.0e-5f; // 99.995% percentile: rejects single-pixel sparkles
+constexpr float kHdrPeakFraction   = 5.0e-5f; // 99.995% percentile: the brightest 0.005% is ignored (more sensitive to sparkles than 0.01%)
 constexpr float kHdrReleaseSeconds = 1.0f;    // time for the peak to relax towards a lower measurement, with no window
 constexpr float kHdrSceneCutPQ     = 0.10f;   // a change larger than this (in PQ) is taken as a scene change
 constexpr float kHdrNoSceneCutPQ   = 2.0f;    // more than any change in mean PQ can be: the window never restarts
@@ -2367,6 +2367,8 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 		}
 	}
 
+	m_iProfileBitDepth = FmtParams.CDepth;
+	UpdateAutoProfile(); // before UpdateTexParams(), the texture precision depends on it
 	UpdateTexParams(FmtParams.CDepth);
 
 	if (Preferred10BitOutput() && m_SwapChainFmt == DXGI_FORMAT_B8G8R8A8_UNORM) {
@@ -2377,7 +2379,8 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	m_srcVideoTransferFunction = m_srcExFmt.VideoTransferFunction;
 	UpdateAutoProfile();
 
-	if (FmtParams.VP11Format != DXGI_FORMAT_UNKNOWN && FmtParams.DX11Format != DXGI_FORMAT_UNKNOWN && NeedsShaderVPForFeatures()) {
+	m_bShaderVPWanted = NeedsShaderVPForFeatures();
+	if (FmtParams.VP11Format != DXGI_FORMAT_UNKNOWN && FmtParams.DX11Format != DXGI_FORMAT_UNKNOWN && m_bShaderVPWanted) {
 		// The video processor applies saturation in the driver. For the debanding it would scale the picture to the
 		// window size (and for HDR keep the PQ encoding) before the debanding pass: the shader video processor
 		// gives the debanding the picture at the source size in SDR gamma values.
@@ -2494,6 +2497,8 @@ HRESULT CDX11VideoProcessor::InitializeD3D11VP(const FmtConvParams_t& params, co
 		DLog(L"CDX11VideoProcessor::InitializeD3D11VP() : InitVideoProcessor() failed with error {}", HR2Str(hr));
 		return hr;
 	}
+
+	m_D3D11VP.SetProcAmpValues(&m_DXVA2ProcAmpValues); // the new processor has new filter ranges
 
 	hr = m_D3D11VP.InitInputTextures(m_pDevice);
 	if (FAILED(hr)) {
@@ -3547,7 +3552,7 @@ void CDX11VideoProcessor::UpdateAutoProfile()
 	} else {
 		content.type = AutoProfile::ContentType::Sdr;
 	}
-	content.bitDepth = m_srcParams.CDepth > 0 ? m_srcParams.CDepth : 8;
+	content.bitDepth = m_iProfileBitDepth > 0 ? m_iProfileBitDepth : 8;
 	content.hdrPassthrough = IsHdrPassthroughActive();
 	if (m_srcRectWidth > 0 && !m_videoRect.IsRectEmpty()) {
 		content.scaleRatio = static_cast<float>(m_videoRect.Width()) / static_cast<float>(m_srcRectWidth);
@@ -3965,7 +3970,7 @@ HRESULT CDX11VideoProcessor::FinalPass(const Tex2D_t& Tex, ID3D11Texture2D* pRen
 		{ 0.0f, 0.0f },
 		{ useLut ? (m_uLut3DSize - 1.0f) / m_uLut3DSize : 0.0f, useLut ? 0.5f / m_uLut3DSize : 0.0f, useLut ? 1.0f : 0.0f, 0.0f },
 		{ m_fFilmGrainStrength, m_fAbSplitX, m_fCasSharpness, 0.0f },
-		{ 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height, 0.0f, 0.0f }
+		{ 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height, m_bUseDither ? 1.0f : 0.0f, 0.0f }
 	};
 	ComputeDitherR2Offset(m_SampleCounter, constants.ditherOffset[0], constants.ditherOffset[1]);
 	D3D11_MAPPED_SUBRESOURCE mr;
@@ -4315,6 +4320,14 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 {
 	HRESULT hr = S_OK;
 	m_bDitherUsed = false;
+
+	// with the auto profile the GPU governor needs the time of every frame, not only of the debanding
+	struct FrameTimer {
+		CDX11VideoProcessor* p;
+		const bool on;
+		FrameTimer(CDX11VideoProcessor* p, const bool on) : p(p), on(on) { if (on) { p->StartDebandTimer(); } }
+		~FrameTimer() { if (on) { p->StopDebandTimer(); p->CollectDebandTimer(); } }
+	} frameTimer(this, m_bAutoProfile);
 	int rotation = m_iRotation;
 
 	CRect rSrc = srcRect;
@@ -4377,7 +4390,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 	if (bDebandAllowed) {
 		int debandStrength = m_iDebandStrength;
 
-		if (m_bShowStats) {
+		if (m_bShowStats && !frameTimer.on) {
 			StartDebandTimer();
 		}
 
@@ -4389,8 +4402,8 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			DebandPass(pInputTexture, rSrc, debandStrength); // on failure the picture continues without debanding
 		}
 
-		StopDebandTimer();
-		if (m_bShowStats) {
+		if (m_bShowStats && !frameTimer.on) {
+			StopDebandTimer();
 			CollectDebandTimer();
 		}
 	}
@@ -4502,7 +4515,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		if (m_bFinalPass) {
 			StepSetting();
 			hr = FinalPass(*pTex, pRT, rect, rect);
-			m_bDitherUsed = true;
+			m_bDitherUsed = m_bUseDither;
 		}
 	}
 	else {
@@ -5137,6 +5150,10 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		}
 	}
 
+	if (!m_Dovi.bValid && NeedsShaderVPForFeatures() != m_bShaderVPWanted) {
+		changeVP = true;
+	}
+
 	if (m_Dovi.bValid) {
 		changeVP = false;
 	}
@@ -5608,7 +5625,7 @@ HRESULT CDX11VideoProcessor::DrawStats(ID3D11Texture2D* pRenderTarget)
 			str.append(L" (not used for this video)");
 		}
 		else if (m_DebandTimed) {
-			str += std::format(L", GPU {:.2f} ms", m_DebandGpuMs);
+			str += std::format(L", GPU {:.2f} ms{}", m_DebandGpuMs, m_bAutoProfile ? L" (whole frame)" : L"");
 		}
 	}
 	str.append(m_strStatsHDR);
@@ -5712,7 +5729,10 @@ STDMETHODIMP CDX11VideoProcessor::SetProcAmpValues(DWORD dwFlags, DXVA2_ProcAmpV
 
 		m_D3D11VP.SetProcAmpValues(&m_DXVA2ProcAmpValues);
 
-		if (!m_D3D11VP.IsReady()) {
+		if (!m_Dovi.bValid && NeedsShaderVPForFeatures() != m_bShaderVPWanted) {
+			InitMediaType(&m_pFilter->m_inputMT); // switch between the D3D11 VP and the shader video processor
+		}
+		else if (!m_D3D11VP.IsReady()) {
 			SetShaderConvertColorParams();
 		}
 	}

@@ -167,6 +167,14 @@
 #define IDC_CHECK_LINEARDOWN            1077
 #define IDC_CHECK_SIGMOIDUP             1078
 #define IDC_CHECK_AUTOPROFILE           1079
+#define IDC_STATIC_CAS                  1080
+#define IDC_COMBO_CAS                   1081
+#define IDC_STATIC_GRAIN                1082
+#define IDC_COMBO_GRAIN                 1083
+#define IDC_CHECK_ABSPLIT               1084
+#define IDC_STATIC_LUT                  1085
+#define IDC_EDIT_LUT                    1086
+#define IDC_BUTTON_LUT                  1087
 
 // Next default values for new objects
 // 
@@ -174,7 +182,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE        106
 #define _APS_NEXT_COMMAND_VALUE         40001
-#define _APS_NEXT_CONTROL_VALUE         1080
+#define _APS_NEXT_CONTROL_VALUE         1088
 #define _APS_NEXT_SYMED_VALUE           101
 #endif
 #endif

@@ -160,6 +160,10 @@ private:
 
 	HRESULT CreatePShaderFromResource(IDirect3DPixelShader9** ppPixelShader, UINT resid);
 	void SetShaderConvertColorParams();
+	bool NeedsShaderVP() const {
+		return m_iSaturationMode >= SATMODE_LinearLight && !IsHdrEncodedOutput()
+			&& std::abs(DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) - 1.0f) > 1e-4f;
+	}
 	bool IsHdrEncodedOutput() const {
 		return !m_bConvertToSdr && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
 			|| (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG && m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020));

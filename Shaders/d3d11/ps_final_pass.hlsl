@@ -74,11 +74,13 @@ float4 main(PS_INPUT input) : SV_Target
         pixel.rgb = saturate(pixel.rgb + (g1 + g2 - 1.0) * effectParams.x * mask);
     }
 
-    pixel.rgb = ApplyTPDFDither(pixel.rgb, r1, r2, QUANTIZATION);
+    if (texParams.z > 0.5) { // dithering is enabled in the settings
+        pixel.rgb = ApplyTPDFDither(pixel.rgb, r1, r2, QUANTIZATION);
+    }
     pixel.a = floor(pixel.a * QUANTIZATION + r1.r) / QUANTIZATION;
 
     // 1 px divider line when split-screen A/B comparison is enabled
-    if (effectParams.y > 0.0 && abs(input.Tex.x - effectParams.y) < 0.001) {
+    if (effectParams.y > 0.0 && abs(input.Tex.x - effectParams.y) < 0.5 * texParams.x) {
         pixel.rgb = float3(1.0, 1.0, 1.0);
     }
 

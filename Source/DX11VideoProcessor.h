@@ -411,12 +411,23 @@ private:
 		return !sdrOut && (tf == MFVideoTransFunc_2084
 			|| (tf == MFVideoTransFunc_HLG && (passthrough || m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020)));
 	}
+	int m_iProfileBitDepth = 8; // bit depth of the media being initialized, for UpdateAutoProfile()
+
 	bool NeedsShaderVPForFeatures() const {
-		if (m_bAutoProfile && m_ResolvedProfile.useD3D11VP) {
+		if ((m_bAutoProfile && m_ResolvedProfile.useD3D11VP) || IsHdrEncodedOutput()) {
 			return false;
 		}
-		return (EffectiveSaturationMode() >= SATMODE_LinearLight || m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0)
-			&& !IsHdrEncodedOutput();
+		const bool passthrough = m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping);
+		// RTX Video HDR exists only in the D3D11 VP, keep it and let the driver apply the saturation
+		const bool rtxVideoHdr = m_bVPRTXVideoHDR && passthrough && m_iTexFormat != TEXFMT_8INT && !SourceIsHDR();
+		// at default saturation the linear and Oklab modes change nothing
+		const bool saturation = EffectiveSaturationMode() >= SATMODE_LinearLight && !rtxVideoHdr
+			&& std::abs(DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) - 1.0f) > 1e-4f;
+		// same conditions as IsDebandActive()
+		const bool deband = (m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0) && !passthrough
+			&& !(!m_bConvertToSdr && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
+				|| m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG));
+		return saturation || deband;
 	}
 	bool NeedsHighPrecisionInternalTex() const {
 		if (m_bAutoProfile) {

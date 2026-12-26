@@ -23,6 +23,22 @@
 #include "Helper.h"
 #include "DisplayConfig.h"
 #include "PropPage.h"
+#include <commdlg.h>
+#pragma comment(lib, "comdlg32.lib")
+
+static const float s_casLevels[]   = { 0.0f, 0.3f, 0.6f, 0.9f };
+static const float s_grainLevels[] = { 0.0f, 0.01f, 0.02f, 0.035f };
+
+static int NearestLevel(const float (&levels)[4], const float value)
+{
+	int best = 0;
+	for (int i = 1; i < 4; i++) {
+		if (fabsf(levels[i] - value) < fabsf(levels[best] - value)) {
+			best = i;
+		}
+	}
+	return best;
+}
 
 void SetCursor(HWND hWnd, LPCWSTR lpCursorName)
 {
@@ -137,6 +153,10 @@ void CVRMainPPage::SetControls()
 	SendDlgItemMessageW(IDC_COMBO_SAT, CB_SETCURSEL, m_SetsPP.iSaturationMode, 0);
 	SendDlgItemMessageW(IDC_COMBO_DEBAND, CB_SETCURSEL, m_SetsPP.iDebandStrength, 0);
 	SendDlgItemMessageW(IDC_COMBO_DEBAND_FADE, CB_SETCURSEL, m_SetsPP.iDebandFadeStrength, 0);
+	SendDlgItemMessageW(IDC_COMBO_CAS, CB_SETCURSEL, NearestLevel(s_casLevels, m_SetsPP.fCasSharpness), 0);
+	SendDlgItemMessageW(IDC_COMBO_GRAIN, CB_SETCURSEL, NearestLevel(s_grainLevels, m_SetsPP.fFilmGrainStrength), 0);
+	CheckDlgButton(IDC_CHECK_ABSPLIT, m_SetsPP.fAbSplitX > 0.0f ? BST_CHECKED : BST_UNCHECKED);
+	SetDlgItemTextW(IDC_EDIT_LUT, m_SetsPP.sLut3DPath);
 	SendDlgItemMessageW(IDC_COMBO2, CB_SETCURSEL, m_SetsPP.iUpscaling, 0);
 	SendDlgItemMessageW(IDC_COMBO3, CB_SETCURSEL, m_SetsPP.iDownscaling, 0);
 	SendDlgItemMessageW(IDC_COMBO4, CB_SETCURSEL, m_SetsPP.iSwapEffect, 0);
@@ -179,6 +199,9 @@ void CVRMainPPage::EnableControls()
 	GetDlgItem(IDC_STATIC_DEBAND_FADE).EnableWindow(m_SetsPP.bUseD3D11);
 	GetDlgItem(IDC_COMBO_DEBAND_FADE).EnableWindow(m_SetsPP.bUseD3D11);
 	GetDlgItem(IDC_CHECK_AUTOPROFILE).EnableWindow(m_SetsPP.bUseD3D11);
+	for (const int id : { IDC_COMBO_CAS, IDC_COMBO_GRAIN, IDC_CHECK_ABSPLIT, IDC_EDIT_LUT, IDC_BUTTON_LUT }) {
+		GetDlgItem(id).EnableWindow(m_SetsPP.bUseD3D11);
+	}
 	GetDlgItem(IDC_STATIC_SDRTM).EnableWindow(m_SetsPP.bConvertToSdr);
 	GetDlgItem(IDC_COMBO_SDRTM).EnableWindow(m_SetsPP.bConvertToSdr);
 	GetDlgItem(IDC_STATIC8).EnableWindow(m_SetsPP.bConvertToSdr);
@@ -284,6 +307,12 @@ HRESULT CVRMainPPage::OnActivate()
 	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Linear light");
 	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Linear (clip)");
 	SendDlgItemMessageW(IDC_COMBO_SAT, CB_ADDSTRING, 0, (LPARAM)L"Oklab (perceptual)");
+
+	for (const auto* text : { L"Off", L"Low", L"Medium", L"High" }) {
+		SendDlgItemMessageW(IDC_COMBO_CAS, CB_ADDSTRING, 0, (LPARAM)text);
+		SendDlgItemMessageW(IDC_COMBO_GRAIN, CB_ADDSTRING, 0, (LPARAM)text);
+	}
+	SendDlgItemMessageW(IDC_EDIT_LUT, EM_SETLIMITTEXT, MAX_PATH - 1, 0);
 
 	SendDlgItemMessageW(IDC_COMBO_DEBAND, CB_ADDSTRING, 0, (LPARAM)L"Off");
 	SendDlgItemMessageW(IDC_COMBO_DEBAND, CB_ADDSTRING, 0, (LPARAM)L"Low");
@@ -393,6 +422,11 @@ HRESULT CVRMainPPage::OnActivate()
 		L"and turns the fade detection off.\n"
 		L"The detection needs about 7 frames to react (about 0.3 s at 24 fps).\n"
 		L"Direct3D 11 only.");
+	AddHint(IDC_CHECK_ABSPLIT,
+		L"Left half without, right half with the sharpen, grain and LUT effects.\n"
+		L"Saturation, debanding and scaling are the same on both sides.");
+	AddHint(IDC_EDIT_LUT,
+		L".cube or .3dl file, empty = none. Not used on HDR or Advanced Color displays.");
 	AddHint(IDC_CHECK_ANTIRINGING,
 		L"Clamps separable upscalers and downscalers toward local neighbor extrema\n"
 		L"to reduce ringing halos around sharp edges and text.");
@@ -403,12 +437,13 @@ HRESULT CVRMainPPage::OnActivate()
 		L"Performs SDR upscaling in sigmoidal light space to reduce bright-on-dark haloing.\n"
 		L"Uses 16-bit float internal textures in Auto mode.");
 	AddHint(IDC_CHECK_AUTOPROFILE,
-		L"Automatically chooses safe color management (HDR > ACM > ICC/3D LUT > Oklab),\n"
+		L"Automatically chooses settings for the display. It does not apply ICC profiles.\n"
 		L"anti-ringing, scaling space, precision, and HDR peak fallback based on the display.\n"
 		L"Direct3D 11 only.");
 	AddHint(IDC_COMBO2,
 		L"Used to increase image size when the\n"
-		"DVXA2/D3D11 Video Processor is not used for resizing.");
+		"DVXA2/D3D11 Video Processor is not used for resizing.\n"
+		L"On Direct3D 9 both EWA Jinc3 entries are the Jinc2m shader.");
 	AddHint(IDC_COMBO3,
 		L"Used to reduce image size when the\n"
 		"DVXA2/D3D11 Video Processor is not used for resizing.");
@@ -497,6 +532,24 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 				SetDirty();
 				return (LRESULT)1;
 			}
+			if (nID == IDC_CHECK_ABSPLIT) {
+				m_SetsPP.fAbSplitX = IsDlgButtonChecked(IDC_CHECK_ABSPLIT) == BST_CHECKED ? 0.5f : 0.0f;
+				SetDirty();
+				return (LRESULT)1;
+			}
+			if (nID == IDC_BUTTON_LUT) {
+				wchar_t path[MAX_PATH] = {};
+				OPENFILENAMEW ofn = { sizeof(ofn) };
+				ofn.hwndOwner   = m_hWnd;
+				ofn.lpstrFilter = L"3D LUT (*.cube;*.3dl)\0*.cube;*.3dl\0All files\0*.*\0";
+				ofn.lpstrFile   = path;
+				ofn.nMaxFile    = MAX_PATH;
+				ofn.Flags       = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+				if (GetOpenFileNameW(&ofn)) {
+					SetDlgItemTextW(IDC_EDIT_LUT, path); // EN_CHANGE stores it
+				}
+				return (LRESULT)1;
+			}
 			if (nID == IDC_CHECK_AUTOPROFILE) {
 				m_SetsPP.bAutoProfile = IsDlgButtonChecked(IDC_CHECK_AUTOPROFILE) == BST_CHECKED;
 				SetDirty();
@@ -559,7 +612,26 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 			}
 		}
 
+		if (action == EN_CHANGE && nID == IDC_EDIT_LUT) {
+			wchar_t path[MAX_PATH] = {};
+			GetDlgItem(IDC_EDIT_LUT).GetWindowTextW(path, MAX_PATH);
+			if (wcscmp(path, m_SetsPP.sLut3DPath) != 0) {
+				wcscpy_s(m_SetsPP.sLut3DPath, path);
+				SetDirty();
+			}
+			return (LRESULT)1;
+		}
+
 		if (action == CBN_SELCHANGE) {
+			if (nID == IDC_COMBO_CAS || nID == IDC_COMBO_GRAIN) {
+				const LRESULT i = SendDlgItemMessageW(nID, CB_GETCURSEL, 0, 0);
+				if (i >= 0 && i < 4) {
+					(nID == IDC_COMBO_CAS ? m_SetsPP.fCasSharpness : m_SetsPP.fFilmGrainStrength)
+						= (nID == IDC_COMBO_CAS ? s_casLevels : s_grainLevels)[i];
+					SetDirty();
+				}
+				return (LRESULT)1;
+			}
 			if (nID == IDC_COMBO6) {
 				lValue = SendDlgItemMessageW(IDC_COMBO6, CB_GETCURSEL, 0, 0);
 				if (lValue != m_SetsPP.iResizeStats) {

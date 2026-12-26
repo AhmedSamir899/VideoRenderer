@@ -60,6 +60,8 @@ namespace Lut3D {
 		return out;
 	}
 
+	inline void SampleTrilinear(const LutData_t& lut, float r, float g, float b, float outRgb[3]);
+
 	inline bool LoadCubeText(const std::string& text, LutData_t& out)
 	{
 		out = {};
@@ -107,12 +109,9 @@ namespace Lut3D {
 				if (!std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b)) {
 					return false;
 				}
-				const float sr = (domMax[0] != domMin[0]) ? ((r - domMin[0]) / (domMax[0] - domMin[0])) : r;
-				const float sg = (domMax[1] != domMin[1]) ? ((g - domMin[1]) / (domMax[1] - domMin[1])) : g;
-				const float sb = (domMax[2] != domMin[2]) ? ((b - domMin[2]) / (domMax[2] - domMin[2])) : b;
-				data.push_back(std::clamp(sr, 0.0f, 1.0f));
-				data.push_back(std::clamp(sg, 0.0f, 1.0f));
-				data.push_back(std::clamp(sb, 0.0f, 1.0f));
+				data.push_back(std::clamp(r, 0.0f, 1.0f));
+				data.push_back(std::clamp(g, 0.0f, 1.0f));
+				data.push_back(std::clamp(b, 0.0f, 1.0f));
 				data.push_back(1.0f);
 			}
 		}
@@ -122,6 +121,28 @@ namespace Lut3D {
 		}
 		out.size = N;
 		out.rgba.swap(data);
+
+		// DOMAIN_MIN/MAX describe the INPUT range. The shader always looks up with 0..1,
+		// so for any other domain resample the table to a 0..1 input grid.
+		bool unitDomain = true;
+		for (int c = 0; c < 3; c++) {
+			if (!std::isfinite(domMin[c]) || !std::isfinite(domMax[c]) || !(domMax[c] > domMin[c])) {
+				out = {};
+				return false;
+			}
+			unitDomain = unitDomain && domMin[c] == 0.0f && domMax[c] == 1.0f;
+		}
+		if (!unitDomain) {
+			LutData_t res = Identity(65);
+			for (size_t i = 0; i < res.rgba.size(); i += 4) {
+				float in[3];
+				for (int c = 0; c < 3; c++) {
+					in[c] = (res.rgba[i + c] - domMin[c]) / (domMax[c] - domMin[c]);
+				}
+				SampleTrilinear(out, in[0], in[1], in[2], &res.rgba[i]);
+			}
+			out = std::move(res);
+		}
 		return true;
 	}
 
@@ -173,7 +194,10 @@ namespace Lut3D {
 			inv = 1.0f / 1023.0f;
 		} else {
 			// Auto-detect: standard .3dl output range is usually 12-bit (0..4095) or 10-bit (0..1023)
-			inv = (maxVal > 1023.0f) ? (1.0f / 4095.0f) : (maxVal > 1.0f ? (1.0f / 1023.0f) : 1.0f);
+			inv = (maxVal > 16383.0f) ? (1.0f / 65535.0f)
+				: (maxVal > 4095.0f) ? (1.0f / 16383.0f)
+				: (maxVal > 1023.0f) ? (1.0f / 4095.0f)
+				: (maxVal > 1.0f) ? (1.0f / 1023.0f) : 1.0f;
 		}
 
 		// Convert .3dl ordering (B-fastest, G, R-slowest) to R-fastest GPU layout
