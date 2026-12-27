@@ -30,10 +30,10 @@ float4 main(float2 tex : TEXCOORD0, float2 vpos : VPOS) : COLOR
 
     // on a texel boundary bilinear returns the average of the two texels either side, so each of
     // these four taps is the average of the 2x2 under it
-    float4 a = mul(fix_bt2020_matrix, tex2D(s0, (base + q) * texelsize.xy));
-    float4 b = mul(fix_bt2020_matrix, tex2D(s0, (base + float2(q.x * 3.0f, q.y)) * texelsize.xy));
-    float4 c = mul(fix_bt2020_matrix, tex2D(s0, (base + float2(q.x, q.y * 3.0f)) * texelsize.xy));
-    float4 e = mul(fix_bt2020_matrix, tex2D(s0, (base + q * 3.0f) * texelsize.xy));
+    float4 a = saturate(mul(fix_bt2020_matrix, tex2D(s0, (base + q) * texelsize.xy)));
+    float4 b = saturate(mul(fix_bt2020_matrix, tex2D(s0, (base + float2(q.x * 3.0f, q.y)) * texelsize.xy)));
+    float4 c = saturate(mul(fix_bt2020_matrix, tex2D(s0, (base + float2(q.x, q.y * 3.0f)) * texelsize.xy)));
+    float4 e = saturate(mul(fix_bt2020_matrix, tex2D(s0, (base + q * 3.0f) * texelsize.xy)));
 
     // the frame arrives PQ encoded, so max(R,G,B) is already the value the curve is built on
     float4 v = float4(max(a.r, max(a.g, a.b)),

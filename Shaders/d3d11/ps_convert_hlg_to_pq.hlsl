@@ -16,7 +16,7 @@ float4 main(PS_INPUT input) : SV_Target
 
     color = saturate(color); // use saturate(), because pow() can not take negative values
     color.rgb = HLGtoLinear(color.rgb);
-    color = LinearToST2084(color, 10000.0);
+    color.rgb = LinearToST2084(float4(color.rgb, 1.0), 10000.0).rgb;
 
     return color;
 }
