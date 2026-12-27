@@ -348,9 +348,10 @@ float4 main(PS_INPUT input) : SV_Target
 		return float4(color.rgb, color.a);
 	}
 
-	float baseLum = max(displayMaxNits, MasteringMaxLuminanceNits);
-	float effectiveMaxLum = min(baseLum, contentNits);
-	float fallAdjustment = min(baseLum / maxFALL, 1.0);
+	float safeContent = (contentNits > 10.0f) ? contentNits : ((MasteringMaxLuminanceNits > 10.0f) ? MasteringMaxLuminanceNits : 1000.0f);
+	float baseLum = max(max(displayMaxNits, MasteringMaxLuminanceNits), 1e-6f);
+	float effectiveMaxLum = max(min(baseLum, safeContent), 1e-6f);
+	float fallAdjustment = (maxFALL > 0.0f) ? min(baseLum / maxFALL, 1.0f) : 1.0f;
 
 	// Apply global normalization *before tone mapping*
 	color.rgb *= (1.0f / effectiveMaxLum);
