@@ -79,7 +79,7 @@ float4 main(PS_INPUT input) : SV_Target
             }
         }
     }
-    avg /= ww;
+    avg = (abs(ww) > 1e-6) ? (avg / ww) : avg;
     if (haveBounds) {
         avg = ApplyAntiRinging(avg, lo, hi, arStrength);
     }

@@ -23,7 +23,7 @@ float4 main(float2 tex : TEXCOORD0) : COLOR
 #endif
 
     float4 Q2 = tex2D(s0, (pos+.5)*dxdy); // nearest original pixel to the left
-    if(!t) return Q2; // case t == 0. is required to return sample Q2, because of a possible division by 0.
+    if (t <= 0.0 || t >= 1.0) return Q2; // case t == 0. is required to return sample Q2, because of a possible division by 0.
     else {
         // original pixels
 #if (AXIS == 0)

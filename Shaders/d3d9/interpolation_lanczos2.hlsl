@@ -23,7 +23,7 @@ float4 main(float2 tex : TEXCOORD0) : COLOR
 #endif
 
     float4 Q1 = tex2D(s0, (pos+.5)*dxdy); // nearest original pixel to the left
-    if(t) {
+    if (t > 0.0 && t < 1.0) {
         // original pixels
 #if (AXIS == 0)
         float4 Q0 = tex2D(s0, (pos+float2(-.5, .5))*dxdy);

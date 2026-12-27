@@ -31,7 +31,7 @@ float4 main(PS_INPUT input) : SV_Target
     // HLG to PQ
     color = saturate(color);
     color.rgb = HLGtoLinear(color.rgb);
-    color = LinearToST2084(color, 10000.0);
+    color.rgb = LinearToST2084(float4(color.rgb, 1.0), 10000.0).rgb;
 
     // PQ to Linear
     color = saturate(color);

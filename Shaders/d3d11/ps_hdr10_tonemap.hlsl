@@ -331,21 +331,21 @@ float4 main(PS_INPUT input) : SV_Target
 		// the curve of the Metadata and Measured methods of the SDR conversion, onto the display peak
 		static const float3x3 identity = float3x3(1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
 		color.rgb = ToneMappingSpline(color.rgb, displayMaxNits, contentNits, identity);
-		color = LinearToST2084(color, 10000.0f);
+		color.rgb = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f).rgb;
 		return float4(color.rgb, color.a);
 	}
 
 	if (selection == 5)
 	{
 		color.rgb = BT2390Tonemap(color.rgb); // Apply BT.2390 EETF Tone Mapping
-		color = LinearToST2084(color, 10000.0f);
+		color.rgb = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f).rgb;
 		return float4(color.rgb, color.a);
 	}
 
 	if (selection == 6)
 	{
 		color.rgb = ST209410Tonemap(color.rgb); // Apply ST.2094-10 EETF Tone Mapping
-		color = LinearToST2084(color, 10000.0f);
+		color.rgb = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f).rgb;
 		return float4(color.rgb, color.a);
 	}
 
@@ -385,7 +385,7 @@ float4 main(PS_INPUT input) : SV_Target
 	color.rgb *= displayMaxNits;
 
 	// Convert back from linear to PQ color space
-	color = LinearToST2084(color, 10000.0f); // Convert Linear to PQ
+	color.rgb = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f).rgb; // Convert Linear to PQ
 
 	return float4(color.rgb, color.a); // Final output
 }

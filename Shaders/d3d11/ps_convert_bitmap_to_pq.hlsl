@@ -28,11 +28,11 @@ inline float3 transferPQ(float3 x)
         0.016394, 0.088028, 0.895578
     };
     // REC.709 to linear
-    x = pow(x, 1.0f / 0.45f);
+    x = pow(max(x, 0.0f), 1.0f / 0.45f);
     // REC.709 to BT.2020
     x = mul(matx, x);
     // linear to PQ
-    x = pow(x / SDR_peak_lum, ST2084_m1);
+    x = pow(max(x / SDR_peak_lum, 0.0f), ST2084_m1);
     x = (ST2084_c1 + ST2084_c2 * x) / (1.0f + ST2084_c3 * x);
     x = pow(x, ST2084_m2);
     return x;

@@ -914,7 +914,7 @@ HRESULT GetShaderConvertColor(
 		// PQ OETF
 		code.append(
 			"color = max(color, 0.0);\n"
-			"color = LinearToST2084(color, 1.0);\n"
+			"color.rgb = LinearToST2084(float4(color.rgb, 1.0), 1.0).rgb;\n"
 		);
 	}
 
@@ -923,7 +923,7 @@ HRESULT GetShaderConvertColor(
 			code.append(
 				"color = saturate(color);\n"
 				"color.rgb = HLGtoLinear(color.rgb);\n"
-				"color = LinearToST2084(color, 10000.0);\n"
+				"color.rgb = LinearToST2084(float4(color.rgb, 1.0), 10000.0).rgb;\n"
 			);
 		}
 
@@ -948,7 +948,7 @@ HRESULT GetShaderConvertColor(
 		code.append(
 			"color = saturate(color);\n"
 			"color.rgb = HLGtoLinear(color.rgb);\n"
-			"color = LinearToST2084(color, 10000.0);\n"
+			"color.rgb = LinearToST2084(float4(color.rgb, 1.0), 10000.0).rgb;\n"
 		);
 	}
 	else if (bBT2020Primaries) {

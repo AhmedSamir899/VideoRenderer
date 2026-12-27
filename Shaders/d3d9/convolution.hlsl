@@ -64,7 +64,7 @@ float4 main ( float2 tex : TEXCOORD0 ) : COLOR
             }
         }
     }
-    avg /= ww;
+    avg = (abs(ww) > 1e-6) ? (avg / ww) : avg;
     if (haveBounds) {
         avg = ApplyAntiRinging(avg, lo, hi, scaleParams.z);
     }

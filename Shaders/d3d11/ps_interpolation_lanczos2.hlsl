@@ -32,14 +32,14 @@ float4 main(PS_INPUT input) : SV_Target
 
 #if (AXIS == 0)
     float4 Q1 = tex.Sample(samp, float2((pos + 0.5) * dxdy.x, input.Tex.y)); // nearest original pixel to the left
-    if (t) {
+    if (t > 0.0 && t < 1.0) {
         // original pixels
         float4 Q0 = tex.Sample(samp, float2((pos - 0.5) * dxdy.x, input.Tex.y));
         float4 Q2 = tex.Sample(samp, float2((pos + 1.5) * dxdy.x, input.Tex.y));
         float4 Q3 = tex.Sample(samp, float2((pos + 2.5) * dxdy.x, input.Tex.y));
 #elif (AXIS == 1)
     float4 Q1 = tex.Sample(samp, float2(input.Tex.x, (pos + 0.5) * dxdy.y));
-    if (t) {
+    if (t > 0.0 && t < 1.0) {
         // original pixels
         float4 Q0 = tex.Sample(samp, float2(input.Tex.x, (pos - 0.5) * dxdy.y));
         float4 Q2 = tex.Sample(samp, float2(input.Tex.x, (pos + 1.5) * dxdy.y));
