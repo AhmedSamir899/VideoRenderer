@@ -814,10 +814,11 @@ HRESULT GetShaderConvertColor(
 			code.append(
 				"float4 DolbyVisionTrims(float4 color)\n"
 				"{\n"
-				"    color = pow((color * TrimSlope) + TrimOffset, TrimPower);\n"
-				"    color.rgb = max(color.rgb, 0.00001);\n"
+				"    color.rgb = pow(max((color.rgb * TrimSlope) + TrimOffset, 0.0f), max(TrimPower, 0.1f));\n"
+				"    color.rgb = max(color.rgb, 0.00001f);\n"
 				"    float Y = 0.2627f * color.r + 0.6780f * color.g + 0.0593f * color.b;\n"
-				"    color = color * pow((1.0 + ChromaWeight) * color / Y, SaturationGain);\n"
+				"    color.rgb = color.rgb * pow(max((1.0f + ChromaWeight) * color.rgb / Y, 0.0f), SaturationGain);\n"
+				"    color.rgb = saturate(color.rgb);\n"
 				"    return color;\n"
 				"}\n"
 			);

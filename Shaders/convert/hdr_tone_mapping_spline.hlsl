@@ -50,8 +50,8 @@ inline float SplineCurve(float nits, float knee, float width, float endVal, floa
 float3 ToneMappingSpline(float3 nits, float D, float P, float3x3 toDisplay)
 {
 	const float M = max(nits.r, max(nits.g, nits.b));
-	if (M <= 0.000001f || P <= D)
-		return nits;
+	if (M <= 0.000001f || D <= 0.000001f || P <= D)
+		return max(nits, 0.0f);
 
 	const float top = LinearToST2084(D, 10000.0f).x;
 	const float knee = max(1.5f * top - 0.5f, 0.0f);

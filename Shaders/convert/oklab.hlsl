@@ -42,23 +42,28 @@ inline float3 OklabToLinearBT709(float3 lab)
 
 inline bool InBT709Gamut(float3 rgb)
 {
-	return rgb.r >= 0.0 && rgb.r <= 1.0
-	    && rgb.g >= 0.0 && rgb.g <= 1.0
-	    && rgb.b >= 0.0 && rgb.b <= 1.0;
+	const float eps = 1e-5;
+	return rgb.r >= -eps && rgb.r <= 1.0 + eps
+	    && rgb.g >= -eps && rgb.g <= 1.0 + eps
+	    && rgb.b >= -eps && rgb.b <= 1.0 + eps;
 }
 
 // Perceptual saturation scaling in Oklab with lightness- and hue-preserving binary-search
 // gamut mapping back into linear BT.709 [0, 1]^3.
 inline float3 SaturateOklab(float3 rgb, float s)
 {
+	if (abs(s - 1.0) <= 1e-4) {
+		return rgb;
+	}
 	float3 lab = LinearBT709ToOklab(rgb);
 	float2 ab = lab.yz * s;
 	float3 mapped = OklabToLinearBT709(float3(lab.x, ab));
-	if (InBT709Gamut(mapped)) {
-		return mapped;
+	const bool srcInGamut = InBT709Gamut(rgb);
+	if (InBT709Gamut(mapped) || (s < 1.0 && srcInGamut)) {
+		return saturate(mapped);
 	}
 
-	float lo = 0.0;
+	float lo = (s > 1.0 && srcInGamut) ? (1.0 / s) : 0.0;
 	float hi = 1.0;
 	// Use a dynamic loop under D3D9 ps_3_0 (strict 512 arithmetic instruction limit)
 #ifdef OKLAB_PS3

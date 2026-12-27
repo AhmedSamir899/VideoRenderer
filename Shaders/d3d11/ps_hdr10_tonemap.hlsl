@@ -293,12 +293,13 @@ float3 ApplyL2Trim(float3 linearRGB)
 
 float4 DolbyVisionTrims(float4 color)
 {
-	float4 pq = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f);
-	float3 rgb = pow(max((pq.rgb * TrimSlope) + TrimOffset, 0.0f), TrimPower);
+	float4 pq = LinearToST2084(float4(max(color.rgb, 0.0f), 1.0f), 10000.0f);
+	float3 rgb = pow(max((pq.rgb * TrimSlope) + TrimOffset, 0.0f), max(TrimPower, 0.1f));
 	rgb = max(rgb, 0.00001f);
 
 	float Y = 0.2627f * rgb.r + 0.6780f * rgb.g + 0.0593f * rgb.b;
 	rgb = rgb * pow(max((1.0f + ChromaWeight) * rgb / Y, 0.0f), SaturationGain);
+	rgb = saturate(rgb);
 
 	rgb = ST2084ToLinear(float4(rgb, 1.0f), 10000.0f).rgb;
 	return float4(rgb, color.a);
