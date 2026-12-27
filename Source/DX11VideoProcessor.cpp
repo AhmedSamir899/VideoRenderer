@@ -1335,11 +1335,11 @@ void CDX11VideoProcessor::SetHDR10ShaderParams(float masteringMinLuminanceNits, 
 											   float maxCLL, float maxFALL,
 											   float displayMaxNits, int toneMappingType)
 {
-	if (masteringMinLuminanceNits <= 0.f) masteringMinLuminanceNits = 0.f;
-	if (masteringMaxLuminanceNits <= 10.f) masteringMaxLuminanceNits = 1000.f;
-	if (maxCLL <= 10.f) maxCLL = masteringMaxLuminanceNits;
-	if (maxFALL <= 1.f) maxFALL = maxCLL;
-	if (displayMaxNits < 100.f || displayMaxNits > 10000.f) displayMaxNits = 1000.f;
+	if (!std::isfinite(masteringMinLuminanceNits) || masteringMinLuminanceNits <= 0.f) masteringMinLuminanceNits = 0.f;
+	if (!std::isfinite(masteringMaxLuminanceNits) || masteringMaxLuminanceNits <= 10.f) masteringMaxLuminanceNits = 1000.f;
+	if (!std::isfinite(maxCLL) || maxCLL <= 10.f) maxCLL = masteringMaxLuminanceNits;
+	if (!std::isfinite(maxFALL) || maxFALL <= 0.f) maxFALL = 0.f;
+	if (!std::isfinite(displayMaxNits) || displayMaxNits < 100.f || displayMaxNits > 10000.f) displayMaxNits = 1000.f;
 	if (toneMappingType < 1 || toneMappingType > 7) toneMappingType = 1;
 
 	const HDRParamsConstantBuffer_t cbuffer = {
@@ -3041,6 +3041,8 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 				if (bMasteringLuminanceChanged) {
 					m_DoviMaxMasteringLuminance = static_cast<UINT>(PqToLinearNits(m_Dovi.msd.ColorMetadata.source_max_pq / 4095.f));
 					m_DoviMinMasteringLuminance = static_cast<UINT>(PqToLinearNits(m_Dovi.msd.ColorMetadata.source_min_pq / 4095.f) * 10000.0f);
+					m_DoviMaxContentLightLevel = 0;
+					m_DoviMaxFrameAverageLightLevel = 0;
 
 					for (uint32_t i = 0; i < LAV_DOVI_MAX_EXTENSIONS; ++i) {
 						if (pDOVIMetadata->Extensions[i].level == 6) {
@@ -3289,8 +3291,10 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 									 m_DoviExtensionMetadata.L1.max_pq, m_DoviExtensionMetadata.L1.avg_pq,
 									 static_cast<float>(EffectiveHdrMaxNits()), HdrLocalToneMappingType());
 			} else if (m_lastHdr10.bValid) {
-				SetHDR10ShaderParams(m_lastHdr10.hdr10.MinMasteringLuminance, m_lastHdr10.hdr10.MaxMasteringLuminance,
-									 m_lastHdr10.hdr10.MaxContentLightLevel, m_lastHdr10.hdr10.MaxFrameAverageLightLevel,
+				SetHDR10ShaderParams(static_cast<float>(m_lastHdr10.hdr10.MinMasteringLuminance) / 10000.0f,
+									 static_cast<float>(m_lastHdr10.hdr10.MaxMasteringLuminance),
+									 static_cast<float>(m_lastHdr10.hdr10.MaxContentLightLevel),
+									 static_cast<float>(m_lastHdr10.hdr10.MaxFrameAverageLightLevel),
 									 static_cast<float>(EffectiveHdrMaxNits()), m_iHdrLocalToneMappingType);
 			}
 		}
@@ -3573,6 +3577,7 @@ void CDX11VideoProcessor::UpdateDisplayLut()
 	init.SysMemSlicePitch = init.SysMemPitch * DisplayLut::SIZE;
 	if (FAILED(m_pDevice->CreateTexture3D(&desc, &init, &m_pDisplayLut))
 			|| FAILED(m_pDevice->CreateShaderResourceView(m_pDisplayLut, nullptr, &m_pDisplayLutSRV))) {
+		m_pDisplayLutSRV.Release();
 		m_pDisplayLut.Release();
 		m_strDisplayLut = nullptr;
 	}
@@ -3718,6 +3723,7 @@ HRESULT CDX11VideoProcessor::EnsureEwaJinc3Luts()
 	if (!m_pDevice) {
 		return E_POINTER;
 	}
+	ReleaseEwaJinc3Luts();
 
 	auto createLut = [this](double blur, CComPtr<ID3D11Texture2D>& outTex, CComPtr<ID3D11ShaderResourceView>& outSRV) -> HRESULT {
 		const std::vector<float> data = EwaJinc::BuildLut(blur, EwaJinc::LUT_SIZE);

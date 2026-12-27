@@ -51,6 +51,9 @@ namespace DisplayLut
 				}
 			}
 			const double s = det(t) / d;
+			if (!std::isfinite(s) || !(s > 0.0)) {
+				return false;
+			}
 			for (int i = 0; i < 3; i++) {
 				m[i][k] = c[i][k] * s;
 			}

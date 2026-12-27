@@ -250,12 +250,13 @@ float3 ST209410Tonemap(float3 color)
 	float c2 = k * coef1;
 	float c3 = k * coef2;
 
-	float x_nits = 0.2627 * color.r + 0.6780 * color.g + 0.0593 * color.b;
+	float x_raw = 0.2627 * color.r + 0.6780 * color.g + 0.0593 * color.b;
+	float x_nits = clamp(x_raw, safeMin, safeMaxCLL);
 
 	float curve_denom = 1.0f + c3 * x_nits;
 	float y_nits = max((abs(curve_denom) > 1e-6f) ? (c1 + c2 * x_nits) / curve_denom : min(x_nits, displayMaxNits), 0.0f);
 
-	color.rgb = max(color.rgb * ((x_nits > 0.0f) ? (y_nits / x_nits) : 1.0f), 0.0f);
+	color.rgb = max(color.rgb * ((x_raw > 0.0f) ? (y_nits / x_raw) : 1.0f), 0.0f);
 
 	return color;
 }
@@ -317,10 +318,12 @@ float3 ToneCurve(float3 x, float W)
 
 float4 main(PS_INPUT input) : SV_Target
 {
-	// Sample texture and convert from PQ to linear
+	// Sample texture and convert from PQ to linear (preserve original alpha)
 	float4 color = tex.Sample(samp, input.Tex);
-    color = saturate(color);
+	color = saturate(color);
+	const float alpha = color.a;
 	color = ST2084ToLinear(color, 10000.0f); // Convert PQ to Linear space
+	color.a = alpha;
 
 	if (L2Enabled)
 	{

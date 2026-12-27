@@ -103,8 +103,8 @@ float4 main(PS_INPUT input) : SV_Target
 			float maxC = max(max(maxRGB.r, maxRGB.g), maxRGB.b);
 
 			float invI = 1.0 / float(i);
-			float tY = threshold * invI;
-			float tC = thresholdChroma * invI;
+			float tY = max(threshold * invI, 1e-6);
+			float tC = max(thresholdChroma * invI, 1e-6);
 
 			float wAvg = (1.0 - smoothstep(0.0, tY, dY)) * (1.0 - smoothstep(0.0, tC, dC));
 			float wMax = (1.0 - smoothstep(0.0, tY * maxDiffScale, maxY)) * (1.0 - smoothstep(0.0, tC * maxDiffScale, maxC));

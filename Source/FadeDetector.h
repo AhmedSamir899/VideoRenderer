@@ -82,6 +82,12 @@ public:
 	// rateScale (0.5 .. 1): 1 for 24 fps and slower, smaller for faster video, where a fade moves less per frame.
 	bool Update(const float* luma, double rateScale = 1.0)
 	{
+		if (!luma) {
+			return m_active;
+		}
+		if (!std::isfinite(rateScale) || rateScale <= 0.0) {
+			rateScale = 1.0;
+		}
 		if (m_cur.size() != COUNT) {
 			m_cur.resize(COUNT);
 			m_prev.resize(COUNT);
@@ -199,6 +205,7 @@ public:
 				&& res < RES_RATIO * sc + RES_ABS
 				&& std::fabs(d) > effMinDelta * rateScale
 				&& std::fabs(a - 1.0) + std::fabs(b) > effMinChange * rateScale
+				&& (md * d > 0.0)
 				&& std::fabs(md) > MEDIAN_RATIO * std::fabs(d)
 				&& quadOk;
 			const int sign = d > 0 ? 1 : -1;

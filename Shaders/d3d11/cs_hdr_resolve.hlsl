@@ -128,7 +128,8 @@ void main(uint tid : SV_GroupIndex)
 	float4 cut = state[3];
 	float4 win = state[STATE_HEAD - 1];
 	const bool first = s.z < 0.5f;
-	const float a = 1.0f - exp(-frameTime / max(releaseTime, 0.001f));
+	const float safeFrameTime = max(frameTime, 0.0f);
+	const float a = 1.0f - exp(-safeFrameTime / max(releaseTime, 0.001f));
 
 	if (windowTime > 0.0f) {
 		// A jump of the picture's mean brightness is a candidate cut; it is only followed if
@@ -151,7 +152,7 @@ void main(uint tid : SV_GroupIndex)
 		uint pos = (uint)win.x % WINDOW_SIZE;
 		state[STATE_HEAD + pos].x = peakNits;
 		pos = (pos + 1) % WINDOW_SIZE;
-		const uint wanted = clamp((uint)(windowTime / frameTime + 0.5f), 1, WINDOW_SIZE);
+		const uint wanted = clamp((uint)(windowTime / max(safeFrameTime, 0.001f) + 0.5f), 1, WINDOW_SIZE);
 		const uint filled = min((uint)win.y + 1, WINDOW_SIZE);
 		const uint count = min(filled, wanted);
 		float sum = 0.0f;

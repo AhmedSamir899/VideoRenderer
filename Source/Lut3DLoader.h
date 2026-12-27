@@ -89,7 +89,7 @@ namespace Lut3D {
 				continue;
 			}
 			if (tok == "LUT_3D_SIZE") {
-				if (!(ls >> N) || N < 2 || N > 65) {
+				if (N != 0 || !data.empty() || !(ls >> N) || N < 2 || N > 65) {
 					return false;
 				}
 				data.reserve(size_t(N) * N * N * 4);

@@ -56,18 +56,23 @@ float3 ToneMappingSpline(float3 nits, float D, float P, float3x3 toDisplay)
 	const float top = LinearToST2084(D, 10000.0f).x;
 	const float knee = max(1.5f * top - 0.5f, 0.0f);
 	const float width = LinearToST2084(max(P, kSplineFlatAt), 10000.0f).x - knee;
+	if (width <= 1e-6f)
+		return max(nits, 0.0f);
 	float endVal = top;
 	if (P < kSplineFlatAt) {
 		// the value at the content peak is linear in the end value, so it can be solved for
 		const float t = (LinearToST2084(P, 10000.0f).x - knee) / width;
 		const float t2 = t * t;
 		const float t3 = t2 * t;
-		endVal = (top - (2.0f * t3 - 3.0f * t2 + 1.0f) * knee - (t3 - 2.0f * t2 + t) * width) / (-2.0f * t3 + 3.0f * t2);
+		const float hDenom = -2.0f * t3 + 3.0f * t2;
+		if (hDenom <= 1e-6f)
+			return min(max(nits, 0.0f), D);
+		endVal = clamp((top - (2.0f * t3 - 3.0f * t2 + 1.0f) * knee - (t3 - 2.0f * t2 + t) * width) / hDenom, top, 1.0f);
 	}
 
 	const float Y = 0.2627f * nits.r + 0.6780f * nits.g + 0.0593f * nits.b;
 	if (Y <= 0.000001f)
-		return nits;
+		return max(nits, 0.0f);
 	const float3 e = LinearToST2084(float4(nits, 0.0f), 10000.0f).rgb;
 	const float eMax = max(e.r, max(e.g, e.b));
 	const float s = (eMax > 0.000001f) ? saturate(1.0f - min(e.r, min(e.g, e.b)) / eMax) : 0.0f;

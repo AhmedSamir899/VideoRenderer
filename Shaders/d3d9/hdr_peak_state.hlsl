@@ -36,8 +36,9 @@ float4 main(float2 tex : TEXCOORD0, float2 vpos : VPOS) : COLOR
     const bool first = prev.x <= 0.0f;
 
     // smoothing per frame: a for the release, k for the window
-    const float a = 1.0f - exp(-frameTime / max(releaseTime, 0.001f));
-    const float k = 1.0f - exp(-frameTime / max(windowTime * 0.25f, 0.001f));
+    const float safeFrameTime = max(frameTime, 0.0f);
+    const float a = 1.0f - exp(-safeFrameTime / max(releaseTime, 0.001f));
+    const float k = 1.0f - exp(-safeFrameTime / max(windowTime * 0.25f, 0.001f));
 
     float peak = prev.x;
     float mean = prev.y;
