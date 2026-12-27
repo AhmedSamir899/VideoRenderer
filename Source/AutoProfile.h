@@ -164,8 +164,9 @@ namespace AutoProfile {
 			? TargetGamma::Bt1886
 			: TargetGamma::Gamma22;
 
-		// Scale routing: bypass spatial scaler when ratio is effectively 1:1.
-		if (std::fabs(content.scaleRatio - 1.0f) < 0.005f) {
+		// Scale routing: bypass spatial scaler when ratio is invalid or effectively 1:1.
+		if (!std::isfinite(content.scaleRatio) || content.scaleRatio <= 0.0f
+			|| std::fabs(content.scaleRatio - 1.0f) < 0.005f) {
 			out.scaleMode = AutoScaleMode::Bypass;
 		} else if (content.scaleRatio > 1.0f) {
 			out.scaleMode = AutoScaleMode::Upscale;

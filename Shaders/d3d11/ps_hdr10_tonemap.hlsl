@@ -124,7 +124,7 @@ float3 BT2390Tonemap(float3 color)
 		safeMaxCLL = 1000.0f; // Ultimate safety fallback
 	// Optimization: Skip processing if display is brighter than the content
 	if (displayMaxNits >= safeMaxCLL)
-		return color;
+		return max(color, 0.0f);
 
 	// Operate in perceptual ICtCp space with highlight chroma rolloff to avoid luma-ratio hue clipping.
 	float3 ictcp = RGB_to_ICTCP(max(color, 0.0f));
@@ -177,11 +177,18 @@ float pl_smoothstep(float edge0, float edge1, float x)
 // --- ST 2094-10 EETF Tone Mapping Function
 float3 ST209410Tonemap(float3 color)
 {
-	if (displayMaxNits >= contentNits)
-		return color;
+	// Safe Metadata Fallbacks (matches BT2390Tonemap)
+	float safeMaxCLL = contentNits;
+	if (safeMaxCLL <= 10.0f)
+		safeMaxCLL = MasteringMaxLuminanceNits;
+	if (safeMaxCLL <= 10.0f)
+		safeMaxCLL = 1000.0f;
+
+	if (displayMaxNits >= safeMaxCLL)
+		return max(color, 0.0f);
 
 	float src_min = LinearToST2084(MasteringMinLuminanceNits, 10000.0f).x;
-	float src_max = LinearToST2084(contentNits, 10000.0f).x;
+	float src_max = LinearToST2084(safeMaxCLL, 10000.0f).x;
 	float src_avg = LinearToST2084(maxFALL, 10000.0f).x;
 	float dst_min = LinearToST2084(0.0f, 10000.0f).x;
 	float dst_max = LinearToST2084(displayMaxNits, 10000.0f).x;
@@ -215,7 +222,7 @@ float3 ST209410Tonemap(float3 color)
 	float out_dst_knee = ST2084ToLinear(dst_knee, 10000.0f).x;
 
 	float x1 = MasteringMinLuminanceNits;
-	float x3 = contentNits;
+	float x3 = safeMaxCLL;
 	float x2 = out_src_knee;
 
 	float y1 = 0.0f;

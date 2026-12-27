@@ -2020,7 +2020,7 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 										? AutoProfile::SanitizeHdrMaxNits(desc1Out.MaxLuminance)
 										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxLuminance > 0.0f ? desc1Out.MaxLuminance : 300.0f, 300.0f, 80.0f, 1000.0f);
 									m_DisplayProfile.maxFullFrameNits = bHdrOutput
-										? desc1Out.MaxFullFrameLuminance
+										? AutoProfile::SanitizeHdrMaxNits(desc1Out.MaxFullFrameLuminance)
 										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxFullFrameLuminance > 0.0f ? desc1Out.MaxFullFrameLuminance : 300.0f, 300.0f, 80.0f, 1000.0f);
 									m_DisplayProfile.primaries = {
 										desc1Out.RedPrimary[0], desc1Out.RedPrimary[1],
@@ -3432,7 +3432,9 @@ void CDX11VideoProcessor::RenderAbOriginal(ID3D11Texture2D* pBackBuffer)
 		const FLOAT line[4] = { v, v, v, 1.0f };
 		const D3D11_RECT rect = { std::max<LONG>(split - 1, 0), std::max<LONG>(m_videoRect.top, 0), std::min<LONG>(split + 1, desc.Width),
 			std::min<LONG>(m_videoRect.bottom, desc.Height) };
-		m_pDeviceContext->ClearView(pBackView, line, &rect, 1);
+		if (rect.left < rect.right && rect.top < rect.bottom) {
+			m_pDeviceContext->ClearView(pBackView, line, &rect, 1);
+		}
 	}
 }
 
@@ -4102,7 +4104,7 @@ HRESULT CDX11VideoProcessor::FinalPass(const Tex2D_t& Tex, ID3D11Texture2D* pRen
 		{ 0.0f, 0.0f },
 		{ useLut ? (lutSize - 1.0f) / lutSize : 0.0f, useLut ? 0.5f / lutSize : 0.0f, useLut ? 1.0f : 0.0f, 0.0f },
 		{ allowFx ? m_fFilmGrainStrength : 0.0f, 0.0f, allowFx ? m_fCasSharpness : 0.0f, 0.0f },
-		{ 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height, m_bUseDither ? 1.0f : 0.0f, 0.0f }
+		{ 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height, (m_bUseDither && m_TexDither.pTexture) ? 1.0f : 0.0f, 0.0f }
 	};
 	ComputeDitherR2Offset(m_SampleCounter, constants.ditherOffset[0], constants.ditherOffset[1]);
 	D3D11_MAPPED_SUBRESOURCE mr;
@@ -4308,7 +4310,10 @@ void CDX11VideoProcessor::UpdateFadeDetection(Tex2D_t* pInputTexture, const CRec
 	}
 	m_pDeviceContext->Unmap(m_pFadeStaging[m_FadeFrame % 3], 0);
 
-	m_ActiveAreaDetector.Update(m_FadeLuma.data());
+	// PQ stays PQ-encoded when not converted to SDR; 0.022 covers mastering black (~0.01 nits) without cropping shadow detail.
+	const float barThresh = (!m_bConvertToSdr && m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084)
+		? 0.022f : CActiveAreaDetector::BAR_THRESH;
+	m_ActiveAreaDetector.Update(m_FadeLuma.data(), barThresh);
 	m_FadeDetector.Update(m_FadeLuma.data(), rateScale);
 }
 
@@ -4659,7 +4664,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		if (m_bFinalPass) {
 			StepSetting();
 			hr = FinalPass(*pTex, pRT, rect, rect);
-			m_bDitherUsed = m_bUseDither;
+			m_bDitherUsed = m_bUseDither && m_TexDither.pTexture;
 		}
 	}
 	else {
@@ -5373,6 +5378,7 @@ void CDX11VideoProcessor::SetRotation(int value)
 	if (m_D3D11VP.IsReady()) {
 		m_D3D11VP.SetRotation(static_cast<D3D11_VIDEO_PROCESSOR_ROTATION>(value / 90));
 	}
+	UpdateAutoProfile();
 }
 
 void CDX11VideoProcessor::SetStereo3dTransform(int value)

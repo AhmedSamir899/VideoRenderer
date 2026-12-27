@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 
 // Pure D3D-free letterbox/pillarbox detector reusing the 128x72 luma buffer from CFadeDetector.
@@ -57,19 +58,21 @@ public:
 
 	Rect_t Current() const { return m_active; }
 
-	Rect_t Update(const float* luma)
+	Rect_t Update(const float* luma, const float barThresh = BAR_THRESH)
 	{
 		if (!luma) {
 			return m_active;
 		}
+		const float thresh = (std::isfinite(barThresh) && barThresh > 0.0f)
+			? std::clamp(barThresh, 0.001f, 0.25f) : BAR_THRESH;
 
-		// Require >=2 pixels (or >1.5% of row/col length) above BAR_THRESH so single-pixel dust/grain
+		// Require >=2 pixels (or >1.5% of row/col length) above thresh so single-pixel dust/grain
 		// inside a letterbox bar does not falsely reset a valid crop.
 		const unsigned rowNeed = std::max(MIN_NOISE_PX, static_cast<unsigned>(WIDTH * LINE_NOISE_PCT + 0.999f));
 		auto isRowNonBlack = [&](unsigned y) {
 			unsigned count = 0;
 			for (unsigned x = 0; x < WIDTH; x++) {
-				if (luma[size_t(y) * WIDTH + x] >= BAR_THRESH && ++count >= rowNeed) {
+				if (luma[size_t(y) * WIDTH + x] >= thresh && ++count >= rowNeed) {
 					return true;
 				}
 			}
@@ -96,7 +99,7 @@ public:
 		auto isColNonBlack = [&](unsigned x) {
 			unsigned count = 0;
 			for (unsigned y = top; y < bottom; y++) {
-				if (luma[size_t(y) * WIDTH + x] >= BAR_THRESH && ++count >= colNeed) {
+				if (luma[size_t(y) * WIDTH + x] >= thresh && ++count >= colNeed) {
 					return true;
 				}
 			}

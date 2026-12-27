@@ -439,10 +439,9 @@ HRESULT CVRMainPPage::OnActivate()
 		L"Uses 16-bit float internal textures in Auto mode.");
 	AddHint(IDC_CHECK_AUTOPROFILE,
 		L"Automatically chooses settings per display, applies its ICC profile or gamut\n"
-		L"to SDR video (BT.1886 on dark-black screens). The boxes above still force\n"
-		L"their option on.\n"
-		L"anti-ringing, scaling space, precision, and HDR peak fallback based on the display.\n"
-		L"Direct3D 11 only.");
+		L"to SDR video (BT.1886 on dark-black screens), and tunes anti-ringing, scaling\n"
+		L"space, precision, and HDR peak fallback. The boxes above still force their\n"
+		L"option on. Direct3D 11 only.");
 	AddHint(IDC_COMBO2,
 		L"Used to increase image size when the\n"
 		"DVXA2/D3D11 Video Processor is not used for resizing.");
