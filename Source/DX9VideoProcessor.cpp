@@ -3340,7 +3340,7 @@ HRESULT CDX9VideoProcessor::TextureResizeShader(
 
 	float fConstData[][4] = {
 		{ dx, dy, 0, 0 },
-		{ scale_x, scale_y, m_bAntiRinging ? ANTI_RINGING_STRENGTH : 0.0f, GetScaleSpace(isDownscale) },
+		{ scale_x, scale_y, (m_bAntiRinging || GetScaleSpace(isDownscale) != 0.0f) ? ANTI_RINGING_STRENGTH : 0.0f, GetScaleSpace(isDownscale) },
 	};
 	hr = m_pD3DDevEx->SetPixelShaderConstantF(0, (float*)fConstData, std::size(fConstData));
 	hr = m_pD3DDevEx->SetPixelShader(pShader);

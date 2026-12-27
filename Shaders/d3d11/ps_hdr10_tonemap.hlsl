@@ -69,11 +69,14 @@ float3 HabelTonemap(float3 color)
 	return ((color * (A * color + C * B) + D * E) / (color * (A * color + B) + D * F)) - E / F;
 }
 
-float3 MobiusTonemap(float3 color)
+// Linear up to the knee j, then a soft roll-off that reaches 1.0 exactly at x = W.
+float3 MobiusTonemap(float3 x, float W)
 {
-	static float epsilon = 1e-6;
-	float maxL = displayMaxNits;
-	return color / (1.0 + color / (maxL + epsilon));
+	const float j = 0.3f;
+	float a = -j * j * (W - 1.0f) / (j * j - 2.0f * j + W);
+	float b = (j * j - 2.0f * j * W + W) / max(W - 1.0f, 1e-6f);
+	float3 rolled = (b * b + 2.0f * b * j + j * j) / (b - a) * (x + a) / (x + b);
+	return (x <= j) ? x : rolled;
 }
 
 float3 RGB_to_ICTCP(float3 rgb_nits)
@@ -305,6 +308,33 @@ float4 DolbyVisionTrims(float4 color)
 	return float4(rgb, color.a);
 }
 
+// Nothing may leave the shader above the display peak: too bright pixels are desaturated into range.
+// Also covers video whose metadata understates its real peak.
+float3 LimitToDisplayPeak(float3 nits)
+{
+	nits = max(nits, 0.0f);
+	float peak = max(nits.r, max(nits.g, nits.b));
+	if (peak > displayMaxNits)
+	{
+		float Y = min(dot(nits, float3(0.2627f, 0.6780f, 0.0593f)), displayMaxNits);
+		float t = (displayMaxNits - Y) / max(1e-6f, peak - Y);
+		nits = Y + (nits - Y) * t;
+	}
+	return nits;
+}
+
+// Curves 1 to 4. x and W are in units of the display white, W is the content peak.
+float3 ToneCurve(float3 x, float W)
+{
+	if (selection == 2)
+		return ReinhardTonemap(x) / ReinhardTonemap(float3(W, W, W)).x;
+	if (selection == 3)
+		return HabelTonemap(x * 2.0f) / HabelTonemap(float3(W, W, W) * 2.0f).x;
+	if (selection == 4)
+		return MobiusTonemap(x, W);
+	return ACESFilmTonemap(x) / ACESFilmTonemap(float3(W, W, W)).x;
+}
+
 float4 main(PS_INPUT input) : SV_Target
 {
 	// Sample texture and convert from PQ to linear
@@ -331,6 +361,7 @@ float4 main(PS_INPUT input) : SV_Target
 		// the curve of the Metadata and Measured methods of the SDR conversion, onto the display peak
 		static const float3x3 identity = float3x3(1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 1.0f);
 		color.rgb = ToneMappingSpline(color.rgb, displayMaxNits, contentNits, identity);
+		color.rgb = LimitToDisplayPeak(color.rgb);
 		color.rgb = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f).rgb;
 		return float4(color.rgb, color.a);
 	}
@@ -338,6 +369,7 @@ float4 main(PS_INPUT input) : SV_Target
 	if (selection == 5)
 	{
 		color.rgb = BT2390Tonemap(color.rgb); // Apply BT.2390 EETF Tone Mapping
+		color.rgb = LimitToDisplayPeak(color.rgb);
 		color.rgb = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f).rgb;
 		return float4(color.rgb, color.a);
 	}
@@ -345,44 +377,21 @@ float4 main(PS_INPUT input) : SV_Target
 	if (selection == 6)
 	{
 		color.rgb = ST209410Tonemap(color.rgb); // Apply ST.2094-10 EETF Tone Mapping
+		color.rgb = LimitToDisplayPeak(color.rgb);
 		color.rgb = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f).rgb;
 		return float4(color.rgb, color.a);
 	}
 
 	float safeContent = (contentNits > 10.0f) ? contentNits : ((MasteringMaxLuminanceNits > 10.0f) ? MasteringMaxLuminanceNits : 1000.0f);
-	float baseLum = max(max(displayMaxNits, MasteringMaxLuminanceNits), 1e-6f);
-	float effectiveMaxLum = max(min(baseLum, safeContent), 1e-6f);
-	float fallAdjustment = (maxFALL > 0.0f) ? min(baseLum / maxFALL, 1.0f) : 1.0f;
 
-	// Apply global normalization *before tone mapping*
-	color.rgb *= (1.0f / effectiveMaxLum);
-	color.rgb = saturate(color.rgb);
-	color.rgb *= fallAdjustment;
-
-	// Select the tone mapping function based on `selection`
-	if (selection == 1)
+	// content that already fits the display is left alone
+	if (safeContent > displayMaxNits)
 	{
-		color.rgb = ACESFilmTonemap(color.rgb); // Apply ACES Tone Mapping
+		float W = safeContent / max(displayMaxNits, 1.0f);
+		float3 x = clamp(color.rgb / max(displayMaxNits, 1.0f), 0.0f, W);
+		color.rgb = saturate(ToneCurve(x, W)) * displayMaxNits;
 	}
-	else if (selection == 2)
-	{
-		color.rgb = ReinhardTonemap(color.rgb); // Apply Reinhard Tone Mapping
-	}
-	else if (selection == 3)
-	{
-		color.rgb = HabelTonemap(color.rgb); // Apply Habel Tone Mapping
-	}
-	else if (selection == 4)
-	{
-		color.rgb = MobiusTonemap(color.rgb); // Apply Möbius Tone Mapping
-	}
-	else
-	{
-		color.rgb = ACESFilmTonemap(color.rgb); // Default fallback to ACES
-	}
-
-	// Scale to display peak brightness after tone mapping
-	color.rgb *= displayMaxNits;
+	color.rgb = LimitToDisplayPeak(color.rgb);
 
 	// Convert back from linear to PQ color space
 	color.rgb = LinearToST2084(float4(color.rgb, 1.0f), 10000.0f).rgb; // Convert Linear to PQ

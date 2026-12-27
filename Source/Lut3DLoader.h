@@ -70,7 +70,8 @@ namespace Lut3D {
 		float domMax[3] = { 1.0f, 1.0f, 1.0f };
 		std::vector<float> data;
 
-		std::istringstream iss(text);
+		// Windows editors often save a UTF-8 byte order mark, it would hide the first keyword or number
+		std::istringstream iss(text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? text.substr(3) : text);
 		std::string line;
 		while (std::getline(iss, line)) {
 			// Strip leading whitespace and ignore empty lines / comments
@@ -154,7 +155,8 @@ namespace Lut3D {
 		std::vector<float> raw;
 		float maxVal = 0.0f;
 
-		std::istringstream iss(text);
+		// Windows editors often save a UTF-8 byte order mark, it would hide the first keyword or number
+		std::istringstream iss(text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? text.substr(3) : text);
 		std::string line;
 		bool skippedHeader = false;
 		while (std::getline(iss, line)) {

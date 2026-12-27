@@ -406,7 +406,7 @@ HRESULT CVRMainPPage::OnActivate()
 	AddHint(IDC_COMBO_SAT,
 		L"Applies to the saturation control of the player.\n"
 		L"Legacy scales U/V in the Y'CbCr matrix (gamma domain).\n"
-		L"Linear light keeps the linear luminance constant.\n"
+		L"Linear light keeps luminance, except where a channel clips at white.\n"
 		L"Out-of-range colours are pulled toward gray (natural).\n"
 		L"Clip: out-of-range channels are clipped (more vivid, like madVR).\n"
 		L"Oklab: perceptual chroma scaling with hue/lightness-preserving gamut mapping.\n"

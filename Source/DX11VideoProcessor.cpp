@@ -379,7 +379,7 @@ HRESULT CDX11VideoProcessor::TextureResizeShader(
 		{ (float)Tex.desc.Width, (float)Tex.desc.Height },
 		{ 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height },
 		{ (float)srcRect.Width() / dstRect.Width(), (float)srcRect.Height() / dstRect.Height() },
-		EffectiveAntiRinging() ? ANTI_RINGING_STRENGTH : 0.0f,
+		(EffectiveAntiRinging() || GetScaleSpace(isDownscale) != 0.0f) ? ANTI_RINGING_STRENGTH : 0.0f, // linear and sigmoid scaling ring badly without it
 		GetScaleSpace(isDownscale)
 	};
 
