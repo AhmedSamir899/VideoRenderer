@@ -16,7 +16,9 @@ float4 main(PS_INPUT input) : SV_Target
     float4 pixel = tex.Sample(samp, input.Tex); // original pixel
 
     // Fix incorrect (unsupported) conversion from YCgCo to RGB in D3D11 VP
-    pixel = mul(fix_ycgco_matrix, pixel);
+    float alpha = pixel.a;
+    pixel = saturate(mul(fix_ycgco_matrix, pixel));
+    pixel.a = alpha;
 
     return pixel;
 }

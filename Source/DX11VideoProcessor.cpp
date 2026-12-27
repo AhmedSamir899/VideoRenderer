@@ -2869,9 +2869,10 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 					PQ_C3 = 2392.f / 4096.f * 32.f;
 
 				auto PqToLinearNits = [](float x) {
+					x = std::clamp(x, 0.0f, 1.0f);
 					x = powf(x, 1.0f / PQ_M2);
-					x = fmaxf(x - PQ_C1, 0.0f) / (PQ_C2 - PQ_C3 * x);
-					x = powf(x, 1.0f / PQ_M1);
+					x = fmaxf(x - PQ_C1, 0.0f) / fmaxf(PQ_C2 - PQ_C3 * x, 1e-6f);
+					x = powf(fmaxf(x, 0.0f), 1.0f / PQ_M1);
 					return x * 10000.0f;
 				};
 				auto LinearNitsToPq = [](float y) {
@@ -2882,47 +2883,53 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 					return powf(y, PQ_M2);
 				};
 
-				// Level 1 + 3
+				// Level 1 + 3 (reset L1 each frame so absent metadata never stays stale)
+				m_DoviExtensionMetadata.L1 = {};
 				for (uint32_t i = 0; i < LAV_DOVI_MAX_EXTENSIONS; ++i) {
 					if (pDOVIMetadata->Extensions[i].level == 1) {
 						auto& Level1 = pDOVIMetadata->Extensions[i].Level1;
 
-						m_DoviExtensionMetadata.L1.present = true;
-						m_DoviExtensionMetadata.L1.min_pq = Level1.min_pq;
-						m_DoviExtensionMetadata.L1.max_pq = Level1.max_pq;
-						m_DoviExtensionMetadata.L1.avg_pq = Level1.avg_pq;
+						int min_pq = Level1.min_pq;
+						int max_pq = Level1.max_pq;
+						int avg_pq = Level1.avg_pq;
 
 						for (uint32_t k = 0; k < LAV_DOVI_MAX_EXTENSIONS; ++k) {
 							if (pDOVIMetadata->Extensions[k].level == 3) {
 								auto& Level3 = pDOVIMetadata->Extensions[k].Level3;
 
-								m_DoviExtensionMetadata.L1.min_pq = m_DoviExtensionMetadata.L1.min_pq + Level3.min_pq_offset - 2048;
-								m_DoviExtensionMetadata.L1.max_pq = m_DoviExtensionMetadata.L1.max_pq + Level3.max_pq_offset - 2048;
-								m_DoviExtensionMetadata.L1.avg_pq = m_DoviExtensionMetadata.L1.avg_pq + Level3.avg_pq_offset - 2048;
+								min_pq += static_cast<int>(Level3.min_pq_offset) - 2048;
+								max_pq += static_cast<int>(Level3.max_pq_offset) - 2048;
+								avg_pq += static_cast<int>(Level3.avg_pq_offset) - 2048;
 
 								break;
 							}
 						}
 
-						m_DoviExtensionMetadata.L1.min_pq = static_cast<UINT>(PqToLinearNits(m_DoviExtensionMetadata.L1.min_pq / 4095.f));
-						m_DoviExtensionMetadata.L1.max_pq = static_cast<UINT>(PqToLinearNits(m_DoviExtensionMetadata.L1.max_pq / 4095.f));
-						m_DoviExtensionMetadata.L1.avg_pq = static_cast<UINT>(PqToLinearNits(m_DoviExtensionMetadata.L1.avg_pq / 4095.f));
+						min_pq = std::clamp(min_pq, 0, 4095);
+						max_pq = std::clamp(max_pq, 0, 4095);
+						avg_pq = std::clamp(avg_pq, 0, 4095);
 
-						if (m_bHdrPassthroughSupport && m_bHdrLocalToneMapping) {
-							if (m_DoviExtensionMetadata.L1 != m_DoviExtensionMetadata.L1Cached) {
-								m_DoviExtensionMetadata.L1Cached = m_DoviExtensionMetadata.L1;
-								UpdateStatsStatic();
-							}
-						}
+						m_DoviExtensionMetadata.L1.present = true;
+						m_DoviExtensionMetadata.L1.min_pq = static_cast<uint16_t>(std::clamp(std::lround(PqToLinearNits(min_pq / 4095.f)), 0L, 10000L));
+						m_DoviExtensionMetadata.L1.max_pq = static_cast<uint16_t>(std::clamp(std::lround(PqToLinearNits(max_pq / 4095.f)), 0L, 10000L));
+						m_DoviExtensionMetadata.L1.avg_pq = static_cast<uint16_t>(std::clamp(std::lround(PqToLinearNits(avg_pq / 4095.f)), 0L, 10000L));
 
 						break;
 					}
 				}
+				if (m_bHdrPassthroughSupport && m_bHdrLocalToneMapping) {
+					if (m_DoviExtensionMetadata.L1 != m_DoviExtensionMetadata.L1Cached ||
+						m_DoviExtensionMetadata.L1.present != m_DoviExtensionMetadata.L1Cached.present) {
+						m_DoviExtensionMetadata.L1Cached = m_DoviExtensionMetadata.L1;
+						UpdateStatsStatic();
+					}
+				}
 
-				// Level 2
+				// Level 2 (reset L2 each frame so absent trims never stay stale)
+				m_DoviExtensionMetadata.L2 = {};
 				float display_pq = LinearNitsToPq(EffectiveHdrMaxNits());
 				int lower_index = -1, upper_index = -1;
-				float closest_lower_dist = 1.0f, closest_upper_dist = 1.0f;
+				float closest_lower_dist = 2.0f, closest_upper_dist = 2.0f;
 				bool level2Present = false;
 				uint16_t max_target_max_pq = std::numeric_limits<uint16_t>::max();
 
@@ -2938,7 +2945,7 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 								upper_index = i;
 							}
 						} else {
-							float target_pq = Level2.target_max_pq / 4095.0f;
+							float target_pq = std::clamp(Level2.target_max_pq / 4095.0f, 0.0f, 1.0f);
 							if (target_pq <= display_pq) {
 								float dist = display_pq - target_pq;
 								if (dist < closest_lower_dist) {
@@ -2957,13 +2964,13 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 				}
 
 				if (level2Present) {
-					float t_slope = 1.0f, t_offset = 0.0f, t_power = 1.0f;
-					float t_chroma = 0.0f, t_sat = 0.0f;
+					float t_slope = 2048.0f, t_offset = 2048.0f, t_power = 2048.0f;
+					float t_chroma = 2048.0f, t_sat = 2048.0f;
 
 					// SCENARIO A: Display is BETWEEN two targets
 					if (lower_index != -1 && upper_index != -1) {
-						float lower_pq = pDOVIMetadata->Extensions[lower_index].Level2.target_max_pq / 4095.0f;
-						float upper_pq = pDOVIMetadata->Extensions[upper_index].Level2.target_max_pq / 4095.0f;
+						float lower_pq = std::clamp(pDOVIMetadata->Extensions[lower_index].Level2.target_max_pq / 4095.0f, 0.0f, 1.0f);
+						float upper_pq = std::clamp(pDOVIMetadata->Extensions[upper_index].Level2.target_max_pq / 4095.0f, 0.0f, 1.0f);
 
 						float weight = (upper_pq != lower_pq) ? (display_pq - lower_pq) / (upper_pq - lower_pq) : 0.0f;
 						weight = std::clamp(weight, 0.0f, 1.0f);
@@ -2986,9 +2993,9 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 					}
 					// SCENARIO B: Display is BRIGHTER than all targets (Interpolate towards Master/Neutral)
 					else if (lower_index != -1 && upper_index == -1) {
-						float master_pq = pDOVIMetadata->ColorMetadata.source_max_pq / 4095.0f;
+						float master_pq = std::clamp(pDOVIMetadata->ColorMetadata.source_max_pq / 4095.0f, 0.0f, 1.0f);
 
-						float lower_pq = pDOVIMetadata->Extensions[lower_index].Level2.target_max_pq / 4095.0f;
+						float lower_pq = std::clamp(pDOVIMetadata->Extensions[lower_index].Level2.target_max_pq / 4095.0f, 0.0f, 1.0f);
 						float weight = (master_pq > lower_pq) ? (display_pq - lower_pq) / (master_pq - lower_pq) : 0.0f;
 						weight = std::clamp(weight, 0.0f, 1.0f);
 
@@ -4103,7 +4110,7 @@ HRESULT CDX11VideoProcessor::FinalPass(const Tex2D_t& Tex, ID3D11Texture2D* pRen
 		{ (float)Tex.desc.Width / dither_size, (float)Tex.desc.Height / dither_size },
 		{ 0.0f, 0.0f },
 		{ useLut ? (lutSize - 1.0f) / lutSize : 0.0f, useLut ? 0.5f / lutSize : 0.0f, useLut ? 1.0f : 0.0f, 0.0f },
-		{ allowFx ? m_fFilmGrainStrength : 0.0f, 0.0f, allowFx ? m_fCasSharpness : 0.0f, 0.0f },
+		{ (allowFx && m_TexDither.pTexture) ? m_fFilmGrainStrength : 0.0f, 0.0f, allowFx ? m_fCasSharpness : 0.0f, 0.0f },
 		{ 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height, (m_bUseDither && m_TexDither.pTexture) ? 1.0f : 0.0f, 0.0f }
 	};
 	ComputeDitherR2Offset(m_SampleCounter, constants.ditherOffset[0], constants.ditherOffset[1]);
@@ -4369,7 +4376,10 @@ void CDX11VideoProcessor::CollectDebandTimer()
 			m_DebandGpuMs = m_DebandTimed ? m_DebandGpuMs * 0.9f + ms * 0.1f : ms;
 			m_DebandTimed = true;
 			if (m_bAutoProfile && m_fAbSplitX <= 0.0f && m_rtAvgTimePerFrame > 0) { // A/B doubles the work
-				const float budgetMs = static_cast<float>(m_rtAvgTimePerFrame) / 10000.0f;
+				float budgetMs = static_cast<float>(m_rtAvgTimePerFrame) / 10000.0f;
+				if (m_bDeintDouble && m_bInterlaced && m_D3D11VP.IsReady()) {
+					budgetMs *= 0.5f; // two Render() calls per source frame
+				}
 				const int prevTier = m_GpuGovernor.Tier();
 				if (m_GpuGovernor.Update(ms, budgetMs) != prevTier) {
 					UpdateAutoProfile();
@@ -5281,7 +5291,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 		ReleaseSwapChain();
 		EXECUTE_ASSERT(S_OK == m_pFilter->Init(true));
 
-		if (changeHDR && (SourceIsHDR10orHLG() || m_bVPUseRTXVideoHDR || m_bVPRTXVideoHDR) || m_iHdrToggleDisplay) {
+		if (changeHDR && (SourceIsHDR10orHLG() || m_Dovi.bValid || m_bVPUseRTXVideoHDR || m_bVPRTXVideoHDR) || m_iHdrToggleDisplay) {
 			m_srcVideoTransferFunction = 0;
 			InitMediaType(&m_pFilter->m_inputMT);
 		}
@@ -5289,7 +5299,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	}
 
 	if (changeHDR) {
-		if (SourceIsHDR10orHLG() || m_bVPUseRTXVideoHDR || m_bVPRTXVideoHDR || m_iHdrToggleDisplay) {
+		if (SourceIsHDR10orHLG() || m_Dovi.bValid || m_bVPUseRTXVideoHDR || m_bVPRTXVideoHDR || m_iHdrToggleDisplay) {
 			if (m_iSwapEffect == SWAPEFFECT_Discard) {
 				ReleaseSwapChain();
 				m_pFilter->Init(true);

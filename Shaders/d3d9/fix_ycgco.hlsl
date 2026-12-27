@@ -9,7 +9,9 @@ float4 main(float2 tex : TEXCOORD0) : COLOR
     float4 pixel = tex2D(s0, tex); // original pixel
 
     // Fix incorrect (unsupported) conversion from YCgCo to RGB in DXVA2 VP
-    pixel = mul(fix_ycgco_matrix, pixel);
+    float alpha = pixel.a;
+    pixel = saturate(mul(fix_ycgco_matrix, pixel));
+    pixel.a = alpha;
 
     return pixel;
 }

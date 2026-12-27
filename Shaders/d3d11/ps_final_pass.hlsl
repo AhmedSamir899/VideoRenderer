@@ -19,7 +19,7 @@ cbuffer PS_CONSTANTS : register(b0)
     float2 ditherCoordScale;
     float2 ditherOffset;
     float4 lutParams;    // x = (N-1)/N, y = 0.5/N, z = enabled (>0.5), w = reserved
-    float4 effectParams; // x = grainStrength (0 = off), y = abSplitX (0 = off, (0,1) = divider), z = casSharpness (0 = off), w = reserved
+    float4 effectParams; // x = grainStrength (0 = off), y = reserved (A/B split uses RenderAbOriginal), z = casSharpness (0 = off), w = reserved
     float4 texParams;    // xy = 1 / texSize, zw = reserved
 };
 
@@ -32,13 +32,11 @@ struct PS_INPUT
 float4 main(PS_INPUT input) : SV_Target
 {
     float4 pixel = tex.Sample(samp, input.Tex);
-    const bool showEnhanced = (effectParams.y <= 0.0) || (input.Tex.x >= effectParams.y);
-
-    if (showEnhanced && effectParams.z > 0.0) {
+    if (effectParams.z > 0.0) {
         pixel.rgb = ApplyCAS(tex, samp, input.Tex, texParams.xy, effectParams.z);
     }
 
-    if (showEnhanced && lutParams.z > 0.5) {
+    if (lutParams.z > 0.5) {
         pixel.rgb = Apply3DLut(texLut3D, sampLut3D, pixel.rgb, lutParams.x, lutParams.y);
     }
 
@@ -57,7 +55,7 @@ float4 main(PS_INPUT input) : SV_Target
 
     // Optional subtle film grain on enhanced side (luminance-masked so pure black/white stay clean)
     // Sampled at decorrelated prime offsets so grain does not correlate with ApplyTPDFDither().
-    if (showEnhanced && effectParams.x > 0.0) {
+    if (effectParams.x > 0.0) {
         float2 grainUv = baseUv + float2(7.0, 13.0) / 32.0;
         float3 g1 = float3(
             texDither.Sample(sampDither, grainUv).r,
@@ -77,11 +75,6 @@ float4 main(PS_INPUT input) : SV_Target
     if (texParams.z > 0.5) { // dithering is enabled in the settings
         pixel.rgb = ApplyTPDFDither(pixel.rgb, r1, r2, QUANTIZATION);
         pixel.a = floor(pixel.a * QUANTIZATION + r1.r) / QUANTIZATION;
-    }
-
-    // 1 px divider line when split-screen A/B comparison is enabled
-    if (effectParams.y > 0.0 && abs(input.Tex.x - effectParams.y) < 0.5 * texParams.x) {
-        pixel.rgb = float3(1.0, 1.0, 1.0);
     }
 
     return pixel;

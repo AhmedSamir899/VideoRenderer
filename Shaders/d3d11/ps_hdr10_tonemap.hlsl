@@ -157,17 +157,6 @@ float3 BT2390Tonemap(float3 color)
 		rgb = max(ICTCP_to_RGB(ictcp), 0.0f);
 	}
 
-	// Enforce max(R, G, B) <= displayMaxNits unconditionally (even when ICtCp I <= KS for pure blue)
-	// by desaturating toward rolled-off neutral luminance without hard channel-clipping hue shifts.
-	float m = max(rgb.r, max(rgb.g, rgb.b));
-	if (m > displayMaxNits)
-	{
-		float Y_out = min(0.2627f * rgb.r + 0.6780f * rgb.g + 0.0593f * rgb.b, displayMaxNits);
-		float denom = m - Y_out;
-		float t = (denom > 1e-6f) ? saturate((displayMaxNits - Y_out) / denom) : 0.0f;
-		rgb = lerp(float3(Y_out, Y_out, Y_out), rgb, t);
-	}
-
 	return rgb;
 }
 
@@ -190,9 +179,14 @@ float3 ST209410Tonemap(float3 color)
 	if (displayMaxNits >= safeMaxCLL)
 		return max(color, 0.0f);
 
-	float src_min = LinearToST2084(MasteringMinLuminanceNits, 10000.0f).x;
+	float safeMin = max(MasteringMinLuminanceNits, 0.0f);
+	if (safeMin >= safeMaxCLL)
+		return max(color, 0.0f);
+
+	float safeMaxFALL = clamp(maxFALL, 0.0f, safeMaxCLL);
+	float src_min = LinearToST2084(safeMin, 10000.0f).x;
 	float src_max = LinearToST2084(safeMaxCLL, 10000.0f).x;
-	float src_avg = LinearToST2084(maxFALL, 10000.0f).x;
+	float src_avg = LinearToST2084(safeMaxFALL, 10000.0f).x;
 	float dst_min = LinearToST2084(0.0f, 10000.0f).x;
 	float dst_max = LinearToST2084(displayMaxNits, 10000.0f).x;
 
@@ -206,12 +200,12 @@ float3 ST209410Tonemap(float3 color)
 	const float dst_knee_min = lerp(dst_min, dst_max, min_knee);
 	const float dst_knee_max = lerp(dst_min, dst_max, max_knee);
 
-	float src_knee = (maxFALL > 0.0f) ? src_avg : lerp(src_min, src_max, def_knee);
+	float src_knee = (safeMaxFALL > 0.0f) ? src_avg : lerp(src_min, src_max, def_knee);
 	src_knee = clamp(src_knee, src_knee_min, src_knee_max);
 
 	const float denom = src_max - src_min;
 	if (abs(denom) < 1e-6f)
-		return color;
+		return max(color, 0.0f);
 	float target = (src_knee - src_min) / denom;
 	float adapted = lerp(dst_min, dst_max, target);
 
@@ -224,7 +218,7 @@ float3 ST209410Tonemap(float3 color)
 	float out_src_knee = ST2084ToLinear(src_knee, 10000.0f).x;
 	float out_dst_knee = ST2084ToLinear(dst_knee, 10000.0f).x;
 
-	float x1 = MasteringMinLuminanceNits;
+	float x1 = safeMin;
 	float x3 = safeMaxCLL;
 	float x2 = out_src_knee;
 
@@ -249,7 +243,7 @@ float3 ST209410Tonemap(float3 color)
 
 	const float det = x3 * y3 * (x1 - x2) + x2 * y2 * (x3 - x1) + x1 * y1 * (x2 - x3);
 	if (abs(det) < 1e-6f)
-		return color;
+		return max(color, 0.0f);
 	float k = 1.0f / det;
 
 	float c1 = k * coef0;
@@ -259,80 +253,66 @@ float3 ST209410Tonemap(float3 color)
 	float x_nits = 0.2627 * color.r + 0.6780 * color.g + 0.0593 * color.b;
 
 	float curve_denom = 1.0f + c3 * x_nits;
-	float y_nits = (abs(curve_denom) > 1e-6f) ? (c1 + c2 * x_nits) / curve_denom : min(x_nits, displayMaxNits);
+	float y_nits = max((abs(curve_denom) > 1e-6f) ? (c1 + c2 * x_nits) / curve_denom : min(x_nits, displayMaxNits), 0.0f);
 
-	color.rgb *= (x_nits > 0.0f) ? (y_nits / x_nits) : 1.0f;
-
-	// the curve maps luminance, saturated colors can still exceed the display peak: desaturate them into range
-	color = max(color, 0.0f);
-	float peak = max(color.r, max(color.g, color.b));
-	if (peak > displayMaxNits) {
-		float Y = min(0.2627f * color.r + 0.6780f * color.g + 0.0593f * color.b, displayMaxNits);
-		float t = (displayMaxNits - Y) / max(1e-6f, peak - Y);
-		color = Y + (color - Y) * t;
-	}
+	color.rgb = max(color.rgb * ((x_nits > 0.0f) ? (y_nits / x_nits) : 1.0f), 0.0f);
 
 	return color;
-}
-
-float3 ApplyL2Trim(float3 linearRGB)
-{
-	float3 ictcp = RGB_to_ICTCP(linearRGB);
-	float originalI = ictcp.x;
-
-	ictcp.x = max(ictcp.x * TrimSlope + TrimOffset, 0.0f);
-	ictcp.x = pow(ictcp.x, max(TrimPower, 0.1f));
-
-	float saturationFactor = max(SaturationGain, 0.0f);
-	float highlightWeight = saturate(originalI * 2.0f);
-
-	float targetSaturationForHighlights = 1.0;
-	float effectiveSaturation = lerp(saturationFactor, targetSaturationForHighlights, highlightWeight * (1.0 - ChromaWeight));
-
-	ictcp.yz *= effectiveSaturation;
-
-	return ICTCP_to_RGB(ictcp);
 }
 
 float4 DolbyVisionTrims(float4 color)
 {
 	float4 pq = LinearToST2084(float4(max(color.rgb, 0.0f), 1.0f), 10000.0f);
-	float3 rgb = pow(max((pq.rgb * TrimSlope) + TrimOffset, 0.0f), max(TrimPower, 0.1f));
-	rgb = max(rgb, 0.00001f);
+	float3 rgb = saturate(pow(max((pq.rgb * TrimSlope) + TrimOffset, 0.0f), max(TrimPower, 0.1f)));
 
 	float Y = 0.2627f * rgb.r + 0.6780f * rgb.g + 0.0593f * rgb.b;
-	rgb = rgb * pow(max((1.0f + ChromaWeight) * rgb / Y, 0.0f), SaturationGain);
-	rgb = saturate(rgb);
+	float highlight = saturate(Y * 2.0f);
+	float sat = max(1.0f + SaturationGain + ChromaWeight * highlight, 0.0f);
+	rgb = saturate(Y + (rgb - Y) * sat);
 
 	rgb = ST2084ToLinear(float4(rgb, 1.0f), 10000.0f).rgb;
 	return float4(rgb, color.a);
 }
 
-// Nothing may leave the shader above the display peak: too bright pixels are desaturated into range.
-// Also covers video whose metadata understates its real peak.
+// Nothing may leave the shader above the display peak: scale down to preserve hue on saturated
+// primaries, only gently desaturating toward white when luminance itself exceeds the display peak.
 float3 LimitToDisplayPeak(float3 nits)
 {
+	if (displayMaxNits <= 0.0f)
+		return float3(0.0f, 0.0f, 0.0f);
 	nits = max(nits, 0.0f);
 	float peak = max(nits.r, max(nits.g, nits.b));
 	if (peak > displayMaxNits)
 	{
-		float Y = min(dot(nits, float3(0.2627f, 0.6780f, 0.0593f)), displayMaxNits);
-		float t = (displayMaxNits - Y) / max(1e-6f, peak - Y);
-		nits = Y + (nits - Y) * t;
+		float3 scaled = nits * (displayMaxNits / peak);
+		float Y = dot(nits, float3(0.2627f, 0.6780f, 0.0593f));
+		float desat = saturate((Y - displayMaxNits) / max(Y, 1e-6f));
+		nits = lerp(scaled, float3(displayMaxNits, displayMaxNits, displayMaxNits), desat);
 	}
 	return nits;
 }
 
 // Curves 1 to 4. x and W are in units of the display white, W is the content peak.
+// All curves are strictly monotonic, hit 1.0 at x = W, and approach identity as W -> 1.
 float3 ToneCurve(float3 x, float W)
 {
 	if (selection == 2)
-		return ReinhardTonemap(x) / ReinhardTonemap(float3(W, W, W)).x;
+	{
+		// Extended Reinhard (2002): preserves slope 1 at 0 and converges to identity as W -> 1.
+		float invW2 = 1.0f / max(W * W, 1e-6f);
+		return x * (1.0f + x * invW2) / (1.0f + x);
+	}
 	if (selection == 3)
-		return HabelTonemap(x * 2.0f) / HabelTonemap(float3(W, W, W) * 2.0f).x;
+	{
+		float t = 0.5f * saturate((W - 1.0f) * 0.5f);
+		float3 c = HabelTonemap(x * 2.0f) / max(HabelTonemap(float3(W, W, W) * 2.0f).x, 1e-6f);
+		return lerp(MobiusTonemap(x, W), c, t);
+	}
 	if (selection == 4)
 		return MobiusTonemap(x, W);
-	return ACESFilmTonemap(x) / ACESFilmTonemap(float3(W, W, W)).x;
+	float t = 0.35f * saturate((W - 1.0f) * 0.5f);
+	float3 c = ACESFilmTonemap(x) / max(ACESFilmTonemap(float3(W, W, W)).x, 1e-6f);
+	return lerp(MobiusTonemap(x, W), c, t);
 }
 
 float4 main(PS_INPUT input) : SV_Target

@@ -82,7 +82,7 @@ private:
 		float ditherCoordScale[2];
 		float ditherOffset[2];
 		float lutParams[4];    // x = (N-1)/N, y = 0.5/N, z = enabled, w = reserved
-		float effectParams[4]; // x = grainStrength, y = abSplitX, z = casSharpness, w = reserved
+		float effectParams[4]; // x = grainStrength, y = reserved (A/B split uses RenderAbOriginal), z = casSharpness, w = reserved
 		float texParams[4];    // xy = 1/texSize, zw = reserved
 	};
 	static_assert(sizeof(PS_FINAL_PASS_CONSTANTS) % 16 == 0);

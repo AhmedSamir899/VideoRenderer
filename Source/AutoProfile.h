@@ -33,7 +33,7 @@ namespace AutoProfile {
 		HdrDirect,         // Windows HDR ON: use DXGI_OUTPUT_DESC1 luminance/primaries, skip SDR ICC
 		OsAcmManaged,      // Windows 11 ACM ON: let OS manage display gamut, skip ICC 3D LUT
 		Icc3dLut,          // SDR + ACM OFF + valid non-conflicting ICC profile: bake 3D LUT
-		WideGamutOklab,    // SDR + ACM OFF + wide-gamut primaries + no ICC: auto gamut-map via Oklab
+		WideGamutOklab,    // SDR + ACM OFF + wide-gamut primaries + no ICC: auto 3D LUT primaries gamut map
 	};
 
 	enum class TargetGamma : int {
@@ -148,7 +148,7 @@ namespace AutoProfile {
 			out.effectiveMaxNits = SanitizeFiniteClamp(disp.maxLuminanceNits, 300.0f, 80.0f, 1000.0f);
 		} else if (IsWideGamutPrimaries(disp.primaries)) {
 			out.colorMgmt = ColorMgmtMode::WideGamutOklab;
-			// Do not claim/force Oklab (disabling D3D11VP & forcing RGBA16F) until a real gamut matrix exists.
+			// Display primaries gamut mapping uses the 3D LUT in UpdateDisplayLut(); keep Oklab saturation mode gated on hasGamutMapMatrix.
 			out.useOklabGamut = disp.hasGamutMapMatrix;
 			out.effectiveMaxNits = SanitizeFiniteClamp(disp.maxLuminanceNits, 300.0f, 80.0f, 1000.0f);
 		} else {
@@ -213,7 +213,7 @@ namespace AutoProfile {
 
 		int Update(float gpuMs, float budgetMs)
 		{
-			if (budgetMs <= 0.0f || gpuMs < 0.0f || !std::isfinite(gpuMs)) {
+			if (budgetMs <= 0.0f || !std::isfinite(budgetMs) || gpuMs < 0.0f || !std::isfinite(gpuMs)) {
 				return m_tier;
 			}
 			gpuMs = std::min(gpuMs, budgetMs * 4.0f); // one long stall (seek, shader compile) must not cost a tier

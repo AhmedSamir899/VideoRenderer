@@ -43,6 +43,9 @@ namespace EwaJinc {
 
 	inline double Weight(double r, double blur = BLUR_LANCZOS)
 	{
+		if (blur <= 0.0 || !std::isfinite(blur) || !std::isfinite(r) || r < 0.0) {
+			return 0.0;
+		}
 		const double scaledR = r / blur;
 		if (scaledR >= JINC_ZERO3) {
 			return 0.0;
@@ -53,6 +56,9 @@ namespace EwaJinc {
 
 	inline std::vector<float> BuildLut(double blur = BLUR_LANCZOS, unsigned size = LUT_SIZE)
 	{
+		if (size < 2) {
+			return {};
+		}
 		std::vector<float> lut(size);
 		// Both variants share domain [0, JINC_ZERO3] so one shader handles both LUTs.
 		for (unsigned i = 0; i < size; i++) {

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <evr9.h>
 #include <IMediaSideData.h>
@@ -56,8 +57,9 @@ inline float SdrToneMappingPeakNits(float maxCLL, float maxMasteringNits, const 
 		if (doviMastering <= 0.0f && pDovi->ColorMetadata.source_max_pq) {
 			// PQ to nits
 			constexpr float m1 = 2610.f / 16384.f, m2 = 2523.f / 32.f, c1 = 3424.f / 4096.f, c2 = 2413.f / 128.f, c3 = 2392.f / 128.f;
-			const float e = powf(pDovi->ColorMetadata.source_max_pq / 4095.0f, 1.0f / m2);
-			doviMastering = powf(std::max(e - c1, 0.0f) / (c2 - c3 * e), 1.0f / m1) * 10000.0f;
+			const float pq = std::clamp(pDovi->ColorMetadata.source_max_pq / 4095.0f, 0.0f, 1.0f);
+			const float e = powf(pq, 1.0f / m2);
+			doviMastering = powf(std::max(e - c1, 0.0f) / std::max(c2 - c3 * e, 1e-6f), 1.0f / m1) * 10000.0f;
 		}
 		if (doviCLL > 0.0f) {
 			maxCLL = doviCLL;
