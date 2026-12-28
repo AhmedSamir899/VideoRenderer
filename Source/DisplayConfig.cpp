@@ -31,9 +31,6 @@
 #ifndef CPT_ICC
 #define CPT_ICC static_cast<COLORPROFILETYPE>(0)
 #endif
-#ifndef CPST_NONE
-#define CPST_NONE static_cast<COLORPROFILESUBTYPE>(0)
-#endif
 #ifndef CPST_STANDARD_DISPLAY_COLOR_MODE
 #define CPST_STANDARD_DISPLAY_COLOR_MODE static_cast<COLORPROFILESUBTYPE>(7)
 #endif
