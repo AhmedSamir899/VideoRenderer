@@ -179,7 +179,7 @@ struct Settings_t {
 	bool bLinearDownscale;
 	bool bSigmoidalUpscale;
 	bool bAutoProfile;
-	bool bAutoProfileBt1886; // registry only: opt into BT.1886 (gamma 2.4) for dark-room OLED viewing
+	bool bAutoProfileBt1886;
 	float fFilmGrainStrength;
 	float fAbSplitX;
 	float fCasSharpness;

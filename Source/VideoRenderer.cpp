@@ -1437,6 +1437,7 @@ STDMETHODIMP CMpcVideoRenderer::SaveSettings()
 		key.SetDWORDValue(OPT_LinearDownscale,     m_Sets.bLinearDownscale);
 		key.SetDWORDValue(OPT_SigmoidalUpscale,    m_Sets.bSigmoidalUpscale);
 		key.SetDWORDValue(OPT_AutoProfile,         m_Sets.bAutoProfile);
+		key.SetDWORDValue(OPT_AutoProfileBt1886,   m_Sets.bAutoProfileBt1886);
 		key.SetDWORDValue(OPT_FilmGrainStrength,   static_cast<DWORD>(std::clamp(static_cast<int>(m_Sets.fFilmGrainStrength * 1000.0f + 0.5f), 0, 50)));
 		key.SetDWORDValue(OPT_AbSplitX,            static_cast<DWORD>(std::clamp(static_cast<int>(m_Sets.fAbSplitX * 1000.0f + 0.5f), 0, 1000)));
 		key.SetDWORDValue(OPT_CasSharpness,        static_cast<DWORD>(std::clamp(static_cast<int>(m_Sets.fCasSharpness * 1000.0f + 0.5f), 0, 1000)));

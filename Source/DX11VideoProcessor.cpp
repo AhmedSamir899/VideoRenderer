@@ -775,6 +775,7 @@ void CDX11VideoProcessor::ReleaseVP()
 	m_pDoviCurvesConstantBuffer.Release();
 
 	m_D3D11VP.ReleaseVideoProcessor();
+	m_iAppliedSuperRes = -1;
 	m_strCorrection = nullptr;
 
 	m_srcParams      = {};
@@ -2394,6 +2395,7 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	m_pDoViDynamicConstants.Release();
 	m_bSdrMeasureActive = false;
 	m_bHdrLocalMeasureActive = false;
+	m_iAppliedSuperRes = -1;
 	m_lastHDRParamsConstantBuffer = {};
 	m_lastDoViDynamicConstantsBuffer = {};
 	m_fLastSdrPeak = -1.0f;
@@ -2551,14 +2553,8 @@ HRESULT CDX11VideoProcessor::InitializeD3D11VP(const FmtConvParams_t& params, co
 	auto rtxHDR = m_bVPRTXVideoHDR && m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping) && m_iTexFormat != TEXFMT_8INT && !SourceIsHDR();
 	m_bVPUseRTXVideoHDR = (m_D3D11VP.SetRTXVideoHDR(rtxHDR) == S_OK);
 
-	int superRes = SUPERRES_Disable;
-	const bool acmBlocksSuperRes = m_bACMEnabled && !m_bVPUseRTXVideoHDR
-		&& (params.CDepth > 8 || m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM);
-	if (EffectiveVPScaling() && !acmBlocksSuperRes) {
-		superRes = m_iVPSuperRes;
-	}
-
-	m_bVPUseSuperRes = (m_D3D11VP.SetSuperRes(superRes) == S_OK);
+	m_iAppliedSuperRes = -1;
+	SyncSuperRes();
 
 	if (m_hWnd && ((m_bVPUseRTXVideoHDR && !m_pDXGISwapChain4)
 			|| (!m_bVPUseRTXVideoHDR && m_pDXGISwapChain4 && !SourceIsHDR()))) {
@@ -3785,6 +3781,25 @@ void CDX11VideoProcessor::UpdateAutoProfile()
 	m_ResolvedProfile = AutoProfile::ResolveAutoProfile(m_DisplayProfile, content, gpu);
 }
 
+void CDX11VideoProcessor::SyncSuperRes()
+{
+	if (!m_D3D11VP.IsReady()) {
+		m_bVPUseSuperRes = false;
+		m_iAppliedSuperRes = -1;
+		return;
+	}
+	int superRes = SUPERRES_Disable;
+	const bool acmBlocksSuperRes = m_bACMEnabled && !m_bVPUseRTXVideoHDR
+		&& (m_srcParams.CDepth > 8 || m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM);
+	if (EffectiveVPScaling() && !acmBlocksSuperRes) {
+		superRes = m_iVPSuperRes;
+	}
+	if (superRes != m_iAppliedSuperRes) {
+		m_bVPUseSuperRes = (m_D3D11VP.SetSuperRes(superRes) == S_OK);
+		m_iAppliedSuperRes = superRes;
+	}
+}
+
 void CDX11VideoProcessor::ReleaseEwaJinc3Luts()
 {
 	m_pEwaJinc3LutSRV.Release();
@@ -4572,6 +4587,17 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		FrameTimer(CDX11VideoProcessor* p, const bool on) : p(p), on(on) { if (on) { p->StartDebandTimer(); } }
 		~FrameTimer() { if (on) { p->StopDebandTimer(); p->CollectDebandTimer(); } }
 	} frameTimer(this, m_bAutoProfile && !m_bAbBypass);
+	if (m_bAutoProfile && !m_bAbBypass && !m_bSkipDisplayLut && (m_SampleCounter - m_PowerCheckSample >= 60u)) {
+		m_PowerCheckSample = m_SampleCounter;
+		SYSTEM_POWER_STATUS sps = {};
+		const bool onBattery = GetSystemPowerStatus(&sps) && sps.ACLineStatus == 0;
+		if (onBattery != m_ResolvedProfile.powerSaving) {
+			UpdateAutoProfile();
+			UpdateTexures();
+			UpdatePostScaleTexures();
+			SyncSuperRes();
+		}
+	}
 	int rotation = m_iRotation;
 
 	CRect rSrc = srcRect;
@@ -4797,6 +4823,7 @@ void CDX11VideoProcessor::SetVideoRect(const CRect& videoRect)
 		}
 	}
 	UpdateTexures();
+	SyncSuperRes();
 }
 
 HRESULT CDX11VideoProcessor::SetWindowRect(const CRect& windowRect)
@@ -5293,10 +5320,11 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 			changeTextures = true;
 		}
 	}
-	m_bAutoProfileBt1886 = config.bAutoProfileBt1886;
-	if (config.bAutoProfile != m_bAutoProfile) {
+	if (config.bAutoProfile != m_bAutoProfile || config.bAutoProfileBt1886 != m_bAutoProfileBt1886) {
+		const bool turnedOn = config.bAutoProfile && !m_bAutoProfile;
 		m_bAutoProfile = config.bAutoProfile;
-		if (m_bAutoProfile) {
+		m_bAutoProfileBt1886 = config.bAutoProfileBt1886;
+		if (turnedOn) {
 			m_GpuGovernor.Reset();
 		}
 		UpdateAutoProfile();
@@ -5502,10 +5530,8 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 			UpdateTexures();
 			UpdatePostScaleTexures();
 		}
-		const bool acmBlocksSuperRes = m_bACMEnabled && !m_bVPUseRTXVideoHDR
-			&& (m_srcParams.CDepth > 8 || m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM);
-		auto superRes = (EffectiveVPScaling() && !acmBlocksSuperRes) ? m_iVPSuperRes : SUPERRES_Disable;
-		m_bVPUseSuperRes = (m_D3D11VP.SetSuperRes(superRes) == S_OK);
+		m_iAppliedSuperRes = -1;
+		SyncSuperRes();
 	}
 
 	UpdateStatsStatic();

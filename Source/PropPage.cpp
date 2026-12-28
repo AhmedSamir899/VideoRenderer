@@ -141,6 +141,7 @@ void CVRMainPPage::SetControls()
 	CheckDlgButton(IDC_CHECK_LINEARDOWN,  m_SetsPP.bLinearDownscale ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK_SIGMOIDUP,   m_SetsPP.bSigmoidalUpscale ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK_AUTOPROFILE, m_SetsPP.bAutoProfile      ? BST_CHECKED : BST_UNCHECKED);
+	CheckDlgButton(IDC_CHECK_BT1886,      m_SetsPP.bAutoProfileBt1886 ? BST_CHECKED : BST_UNCHECKED);
 
 	CheckDlgButton(IDC_CHECK11, m_SetsPP.bExclusiveFS         ? BST_CHECKED : BST_UNCHECKED);
 	CheckDlgButton(IDC_CHECK15, m_SetsPP.bVBlankBeforePresent ? BST_CHECKED : BST_UNCHECKED);
@@ -199,6 +200,7 @@ void CVRMainPPage::EnableControls()
 	GetDlgItem(IDC_STATIC_DEBAND_FADE).EnableWindow(m_SetsPP.bUseD3D11);
 	GetDlgItem(IDC_COMBO_DEBAND_FADE).EnableWindow(m_SetsPP.bUseD3D11);
 	GetDlgItem(IDC_CHECK_AUTOPROFILE).EnableWindow(m_SetsPP.bUseD3D11);
+	GetDlgItem(IDC_CHECK_BT1886).EnableWindow(m_SetsPP.bUseD3D11 && m_SetsPP.bAutoProfile);
 	for (const int id : { IDC_COMBO_CAS, IDC_COMBO_GRAIN, IDC_CHECK_ABSPLIT, IDC_EDIT_LUT, IDC_BUTTON_LUT }) {
 		GetDlgItem(id).EnableWindow(m_SetsPP.bUseD3D11);
 	}
@@ -438,10 +440,14 @@ HRESULT CVRMainPPage::OnActivate()
 		L"Performs SDR upscaling in sigmoidal light space to reduce bright-on-dark haloing.\n"
 		L"Uses 16-bit float internal textures in Auto mode.");
 	AddHint(IDC_CHECK_AUTOPROFILE,
-		L"Automatically chooses settings per display, applies its ICC profile or gamut\n"
-		L"to SDR video (BT.1886 on dark-black screens), and tunes anti-ringing, scaling\n"
-		L"space, precision, and HDR peak fallback. The boxes above still force their\n"
-		L"option on. Direct3D 11 only.");
+		L"Automatically manages display color (ICC/gamut), precision, and HDR peak fallback.\n"
+		L"On AC power it uses shader scaling with anti-ringing and linear/sigmoidal space\n"
+		L"(overriding 'Use for resizing' unless hardware Super Resolution is active),\n"
+		L"stepping down under GPU load or on battery. Direct3D 11 only.");
+	AddHint(IDC_CHECK_BT1886,
+		L"Use BT.1886 (gamma 2.4) instead of desktop gamma 2.2 in Auto profile on\n"
+		L"OLED / low-black-floor displays. Best for dark-room viewing; leave unchecked\n"
+		L"for brighter shadow detail in lit rooms.");
 	AddHint(IDC_COMBO2,
 		L"Used to increase image size when the\n"
 		"DVXA2/D3D11 Video Processor is not used for resizing.");
@@ -553,6 +559,12 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 			}
 			if (nID == IDC_CHECK_AUTOPROFILE) {
 				m_SetsPP.bAutoProfile = IsDlgButtonChecked(IDC_CHECK_AUTOPROFILE) == BST_CHECKED;
+				EnableControls();
+				SetDirty();
+				return (LRESULT)1;
+			}
+			if (nID == IDC_CHECK_BT1886) {
+				m_SetsPP.bAutoProfileBt1886 = IsDlgButtonChecked(IDC_CHECK_BT1886) == BST_CHECKED;
 				SetDirty();
 				return (LRESULT)1;
 			}

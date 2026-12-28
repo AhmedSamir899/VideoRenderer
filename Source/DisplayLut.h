@@ -165,10 +165,15 @@ namespace DisplayLut
 			HTRANSFORM transform = CreateMultiProfileTransform(profiles, 2, intents, 2, BEST_MODE, INDEX_DONT_CARE);
 			if (transform) {
 				std::vector<COLOR> in(static_cast<size_t>(SIZE) * SIZE * SIZE), out(in.size());
-				// video code value -> linear light -> sRGB code value, which the sRGB profile decodes again
+				// Pass video code values directly as sRGB in default mode (gamma == 2.2) so sRGB-TRC
+				// profiles are an exact identity with zero shadow crush; only apply BT.1886 when opted in.
 				auto encode = [gamma, blackRatio](unsigned i) {
-					const double lin = Linearize(i / double(SIZE - 1), gamma, blackRatio);
-					const double v = lin <= 0.0031308 ? lin * 12.92 : 1.055 * std::pow(lin, 1.0 / 2.4) - 0.055;
+					const double code = i / double(SIZE - 1);
+					double v = code;
+					if (gamma >= 2.3f) {
+						const double lin = Linearize(code, gamma, blackRatio);
+						v = lin <= 0.0031308 ? lin * 12.92 : 1.055 * std::pow(lin, 1.0 / 2.4) - 0.055;
+					}
 					return static_cast<WORD>(std::lround(std::clamp(v, 0.0, 1.0) * 65535.0));
 				};
 				size_t n = 0;

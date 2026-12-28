@@ -289,6 +289,8 @@ private:
 
 	int m_iVPSuperRes = SUPERRES_Disable;
 	bool m_bVPUseSuperRes = false; // but it is not exactly
+	int m_iAppliedSuperRes = -1;
+	UINT m_PowerCheckSample = 0;
 
 	bool m_bVPRTXVideoHDR = false;
 	bool m_bVPUseRTXVideoHDR = false;
@@ -617,6 +619,7 @@ private:
 	HRESULT LoadLut3DFile(const std::wstring& path);
 	void ReleaseLut3D();
 	void UpdateAutoProfile();
+	void SyncSuperRes();
 	void UpdateBitmapShader();
 
 	HRESULT D3D11VPPass(ID3D11Texture2D* pRenderTarget, const CRect& srcRect, const CRect& dstRect, const bool second);
