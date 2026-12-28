@@ -1710,13 +1710,12 @@ void CDX11VideoProcessor::UpdateScalingStrings()
 		w1 = m_srcRectWidth;
 		h1 = m_srcRectHeight;
 	}
-	const bool ewa = m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp;
 	m_strShaderX = (w1 == w2) ? nullptr
-		: (w1 > k * w2 || (ewa && w1 > w2))
+		: (w1 > k * w2)
 		? s_Downscaling11ResIDs[m_iDownscaling].description
 		: s_Upscaling11ResIDs[m_iUpscaling].description;
 	m_strShaderY = (h1 == h2) ? nullptr
-		: (h1 > k * h2 || (ewa && h1 > h2))
+		: (h1 > k * h2)
 		? s_Downscaling11ResIDs[m_iDownscaling].description
 		: s_Upscaling11ResIDs[m_iUpscaling].description;
 }
@@ -4128,7 +4127,6 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 	const int h2 = dstRect.Height();
 	const int k = m_bInterpolateAt50pct ? 2 : 1;
 
-	const bool ewa = m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp;
 	int w1, h1;
 	bool isPhysicalDownX, isPhysicalDownY;
 	ID3D11PixelShader* resizerX;
@@ -4136,8 +4134,8 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 	if (rotation == 90 || rotation == 270) {
 		w1 = srcRect.Height();
 		h1 = srcRect.Width();
-		const bool useDownShaderX = (w1 > k * w2) || (ewa && w1 > w2);
-		const bool useDownShaderY = (h1 > k * h2) || (ewa && h1 > h2);
+		const bool useDownShaderX = (w1 > k * w2);
+		const bool useDownShaderY = (h1 > k * h2);
 		isPhysicalDownX = (w1 > w2);
 		isPhysicalDownY = (h1 > h2);
 		resizerX = (w1 == w2) ? nullptr : useDownShaderX ? m_pShaderDownscaleY.p : m_pShaderUpscaleY.p; // use Y scaling here
@@ -4149,8 +4147,8 @@ HRESULT CDX11VideoProcessor::ResizeShaderPass(const Tex2D_t& Tex, ID3D11Texture2
 	} else {
 		w1 = srcRect.Width();
 		h1 = srcRect.Height();
-		const bool useDownShaderX = (w1 > k * w2) || (ewa && w1 > w2);
-		const bool useDownShaderY = (h1 > k * h2) || (ewa && h1 > h2);
+		const bool useDownShaderX = (w1 > k * w2);
+		const bool useDownShaderY = (h1 > k * h2);
 		isPhysicalDownX = (w1 > w2);
 		isPhysicalDownY = (h1 > h2);
 		resizerX = (w1 == w2) ? nullptr : useDownShaderX ? m_pShaderDownscaleX.p : m_pShaderUpscaleX.p;
