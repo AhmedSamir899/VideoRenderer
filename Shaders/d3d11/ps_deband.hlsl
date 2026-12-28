@@ -118,8 +118,11 @@ float4 main(PS_INPUT input) : SV_Target
 	float n0 = rand01(state);
 	float n1 = rand01(state);
 	float n2 = rand01(state);
-	// the noise never pushes a value out of 0..1; values that were already outside are kept
-	color = clamp(color + (float3(n0, n1, n2) - 0.5) * grain, min(color, 0.0), max(color, 1.0));
+	// Add zero-mean noise only strictly inside [0.5 * grain, 1 - 0.5 * grain] so pure black bars
+	// and peak white are never biased/lifted (avoiding rectified noise dots after dithering).
+	float halfGrain = 0.5 * grain;
+	float3 gMask = step(halfGrain, color) * step(color, 1.0 - halfGrain);
+	color = clamp(color + (float3(n0, n1, n2) - 0.5) * grain * gMask, min(color, 0.0), max(color, 1.0));
 
 	return float4(color, src.a);
 }

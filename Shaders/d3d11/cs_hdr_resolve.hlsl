@@ -127,7 +127,11 @@ void main(uint tid : SV_GroupIndex)
 	float4 s = state[0];
 	float4 cut = state[3];
 	float4 win = state[STATE_HEAD - 1];
-	const bool first = s.z < 0.5f;
+	const bool first = !(s.z > 0.5f)
+		|| !(s.x >= 0.0f && s.x <= 1.0f)
+		|| !(s.y >= 0.0f && s.y <= 1.0f)
+		|| !(s.w >= 0.0f && s.w <= 1.0f)
+		|| !(win.z >= 0.0f && win.z <= 1.0f);
 	const float safeFrameTime = max(frameTime, 0.0f);
 	const float a = 1.0f - exp(-safeFrameTime / max(releaseTime, 0.001f));
 

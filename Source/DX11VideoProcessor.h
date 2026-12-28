@@ -82,8 +82,9 @@ private:
 		float ditherCoordScale[2];
 		float ditherOffset[2];
 		float lutParams[4];    // x = (N-1)/N, y = 0.5/N, z = enabled, w = reserved
-		float effectParams[4]; // x = grainStrength, y = reserved (A/B split uses RenderAbOriginal), z = casSharpness, w = reserved
-		float texParams[4];    // xy = 1/texSize, zw = reserved
+		float effectParams[4]; // x = grainStrength, y = frameSeed (exact integer <= 2^23), z = casSharpness, w = reserved
+		float texParams[4];    // xy = 1/texSize, z = ditherEnabled, w = reserved
+		float casClamp[4];     // xy = minUV, zw = maxUV
 	};
 	static_assert(sizeof(PS_FINAL_PASS_CONSTANTS) % 16 == 0);
 
@@ -177,6 +178,7 @@ private:
 	bool  m_bHdrStatsCopyPending  = false;
 	float m_fHdrMeasuredPeakNits  = 0.0f;
 	float m_fHdrSmoothedPeakNits  = 0.0f;
+	float m_fLastSdrPeak          = -1.0f;
 
 	struct HdrMeasureConstants_t {
 		UINT rectOrigin[2];
@@ -393,6 +395,7 @@ private:
 	bool HdrMeasureSupported() const;
 	HRESULT InitHdrMeasure();
 	void ReleaseHdrMeasure();
+	void ResetHdrMeasureState();
 	HRESULT MeasureHdrPeak(const Tex2D_t& tex, const CRect& rect);
 	// geometry of the texture given to MeasureHdrPeak(): where the whole picture is and how it was turned
 	CRect m_measurePicture;
@@ -429,7 +432,18 @@ private:
 		const bool sdrOut = m_bConvertToSdr && !passthrough;
 		const auto tf = m_srcExFmt.VideoTransferFunction;
 		return !sdrOut && (tf == MFVideoTransFunc_2084
+			|| m_Dovi.bValid
 			|| (tf == MFVideoTransFunc_HLG && (passthrough || m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020)));
+	}
+	bool EffectiveVPScaling() const {
+		if (!m_bVPScaling) {
+			return false;
+		}
+		if (m_bAutoProfile && !m_ResolvedProfile.useD3D11VP && !m_bVPUseRTXVideoHDR
+				&& m_ResolvedProfile.scaleMode != AutoProfile::AutoScaleMode::Bypass) {
+			return false; // let shader scaler run so auto linear/sigmoidal/anti-ringing apply
+		}
+		return true;
 	}
 	int m_iProfileBitDepth = 8; // bit depth of the media being initialized, for UpdateAutoProfile()
 
@@ -443,10 +457,8 @@ private:
 		// at default saturation the linear and Oklab modes change nothing
 		const bool saturation = EffectiveSaturationMode() >= SATMODE_LinearLight && !rtxVideoHdr
 			&& std::abs(DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) - 1.0f) > 1e-4f;
-		// same conditions as IsDebandActive()
-		const bool deband = (m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0) && !passthrough
-			&& !(!m_bConvertToSdr && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
-				|| m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG));
+		// same conditions as IsDebandActive() (IsHdrEncodedOutput() is already false here)
+		const bool deband = (m_iDebandStrength > DEBAND_Off || m_iDebandFadeStrength > 0) && !rtxVideoHdr;
 		return saturation || deband;
 	}
 	bool NeedsHighPrecisionInternalTex() const {
@@ -542,6 +554,7 @@ public:
 	void SetStereo3dTransform(int value) override;
 
 	void Flush() override;
+	void ResetMetadata(bool resetDovi = true) override;
 
 	void ClearPreScaleShaders() override;
 	void ClearPostScaleShaders() override;

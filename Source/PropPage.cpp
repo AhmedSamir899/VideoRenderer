@@ -190,7 +190,7 @@ void CVRMainPPage::EnableControls()
 		GetDlgItem(IDC_STATIC7).EnableWindow(bEnable && m_SetsPP.bVPScaling);
 		GetDlgItem(IDC_COMBO8).EnableWindow(bEnable && m_SetsPP.bVPScaling);
 #ifdef _WIN64
-		GetDlgItem(IDC_CHECK19).EnableWindow(bEnable && (m_SetsPP.bHdrPassthrough || m_SetsPP.bHdrLocalToneMapping));
+		GetDlgItem(IDC_CHECK19).EnableWindow(bEnable && (m_SetsPP.bHdrPassthrough || m_SetsPP.bHdrLocalToneMapping) && m_SetsPP.iTexFormat != TEXFMT_8INT);
 #endif
 	}
 
@@ -207,8 +207,8 @@ void CVRMainPPage::EnableControls()
 	GetDlgItem(IDC_STATIC8).EnableWindow(m_SetsPP.bConvertToSdr);
 	GetDlgItem(IDC_EDIT1).EnableWindow(m_SetsPP.bConvertToSdr);
 	GetDlgItem(IDC_SLIDER2).EnableWindow(m_SetsPP.bConvertToSdr);
-	GetDlgItem(IDC_EDIT_DISPLAYMAX).EnableWindow(m_SetsPP.bHdrLocalToneMapping);
 	const BOOL bLocal = m_SetsPP.bUseD3D11 && m_SetsPP.bHdrLocalToneMapping && IsWindows10OrGreater();
+	GetDlgItem(IDC_EDIT_DISPLAYMAX).EnableWindow(bLocal);
 	GetDlgItem(IDC_STATIC_DVTM).EnableWindow(bLocal);
 	GetDlgItem(IDC_COMBO_DVTM).EnableWindow(bLocal);
 	GetDlgItem(IDC_CHECK20).EnableWindow(bLocal);
@@ -842,7 +842,7 @@ HRESULT CVRMainPPage::OnApplyChanges()
 	if (!translated) {
 		MessageBoxW(L"Invalid HDR Brightness. Please enter a valid number from 100 to 10000.", L"Error", MB_OK | MB_ICONERROR);
 	}
-	else if (displayMaxNits <= HDR_NITS_MIN || displayMaxNits > HDR_NITS_MAX) {
+	else if (displayMaxNits < HDR_NITS_MIN || displayMaxNits > HDR_NITS_MAX) {
 		MessageBoxW(L"Invalid HDR Brightness. Please enter a valid number from 100 to 10000.", L"Error", MB_OK | MB_ICONERROR);
 	}
 	else {

@@ -994,7 +994,8 @@ void set_colorspace(const DXVA2_ExtendedFormat extfmt, mp_colorspace& colorspace
 	case DXVA2_VideoTransferMatrix_BT709:     colorspace.space = MP_CSP_BT_709;     break;
 	case DXVA2_VideoTransferMatrix_BT601:     colorspace.space = MP_CSP_BT_601;     break;
 	case DXVA2_VideoTransferMatrix_SMPTE240M: colorspace.space = MP_CSP_SMPTE_240M; break;
-	case MFVideoTransferMatrix_BT2020_10:     colorspace.space = MP_CSP_BT_2020_NC; break;
+	case MFVideoTransferMatrix_BT2020_10:
+	case MFVideoTransferMatrix_BT2020_12:     colorspace.space = MP_CSP_BT_2020_NC; break;
 	case VIDEOTRANSFERMATRIX_FCC:             colorspace.space = MP_CSP_FCC_;       break;
 	case VIDEOTRANSFERMATRIX_YCgCo:           colorspace.space = MP_CSP_YCGCO;      break;
 	default:

@@ -18,5 +18,5 @@ inline float3 ApplyTPDFDither(float3 rgb, float3 r1, float3 r2, float quantizati
 	float3 tpdf = r1 + r2 - 0.5;
 	float3 useUniform = step(scaled, 0.5) + step(quantization - 0.5, scaled);
 	float3 dither = (useUniform > 0.0) ? r1 : tpdf;
-	return floor(scaled + dither) / quantization;
+	return saturate(floor(scaled + dither) / quantization);
 }

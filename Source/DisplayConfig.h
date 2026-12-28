@@ -132,10 +132,14 @@ struct DisplayConfig_t {
 	}
 	bool ACMEnabled() const {
 		if (IsWindows11_24H2OrGreater()) {
-			return windows1124H2Colors.wideColorSupported && windows1124H2Colors.wideColorUserEnabled;
+			return windows1124H2Colors.activeColorMode == DISPLAYCONFIG_ADVANCED_COLOR_MODE::DISPLAYCONFIG_ADVANCED_COLOR_MODE_WCG
+				|| (windows1124H2Colors.wideColorSupported && windows1124H2Colors.wideColorUserEnabled
+					&& windows1124H2Colors.advancedColorActive
+					&& windows1124H2Colors.activeColorMode != DISPLAYCONFIG_ADVANCED_COLOR_MODE::DISPLAYCONFIG_ADVANCED_COLOR_MODE_HDR);
 		}
 
-		return false;
+		return advancedColor.advancedColorSupported && advancedColor.advancedColorEnabled
+			&& advancedColor.wideColorEnforced && !advancedColor.advancedColorForceDisabled;
 	}
 };
 

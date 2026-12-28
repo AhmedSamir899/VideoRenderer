@@ -183,9 +183,13 @@ namespace AutoProfile {
 		// High precision & scaling-space features only on non-HDR-encoded paths and tier >= 1.
 		// Keep 8-bit SDR 1:1 bypass at 8-bit unless ICC/Oklab color management requires float.
 		const bool canUseHighQuality = !hdrEncodedOut && gpu.qualityTier >= 1;
+		const bool needsDisplayLut = !disp.hdrEnabled && !disp.acmEnabled
+			&& (out.useIccLut || out.useOklabGamut
+				|| out.colorMgmt == ColorMgmtMode::WideGamutOklab
+				|| out.targetGamma == TargetGamma::Bt1886);
 		const bool isSdr8BitBypass = (out.scaleMode == AutoScaleMode::Bypass)
 			&& !isHdrContent && content.bitDepth <= 8 && disp.bitsPerColor <= 8
-			&& !out.useIccLut && !out.useOklabGamut;
+			&& !needsDisplayLut;
 		out.useHighPrecision   = !isSdr8BitBypass && (canUseHighQuality || isHdrContent || content.bitDepth > 8 || disp.bitsPerColor >= 10);
 		out.useAntiRinging     = (out.scaleMode != AutoScaleMode::Bypass) && gpu.qualityTier >= 1;
 		out.useLinearDownscale = canUseHighQuality && (out.scaleMode == AutoScaleMode::Downscale);

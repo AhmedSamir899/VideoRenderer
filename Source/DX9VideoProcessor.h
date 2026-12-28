@@ -168,6 +168,7 @@ private:
 	}
 	bool IsHdrEncodedOutput() const {
 		return !m_bConvertToSdr && (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
+			|| m_Dovi.bValid
 			|| (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG && m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020));
 	}
 	bool NeedsHighPrecisionInternalTex() const {
@@ -222,6 +223,7 @@ public:
 	void SetStereo3dTransform(int value) override;
 
 	void Flush() override;
+	void ResetMetadata(bool resetDovi = true) override;
 
 	void ClearPreScaleShaders() override;
 	void ClearPostScaleShaders() override;
@@ -247,6 +249,7 @@ private:
 	bool HdrMeasureSupported();
 	HRESULT InitHdrMeasure(const UINT width, const UINT height);
 	void ReleaseHdrMeasure();
+	void ResetHdrMeasureState();
 	HRESULT MeasureHdrPeak(IDirect3DTexture9* pTexture, const CRect& rect);
 	HRESULT ConvertColorPass(IDirect3DSurface9* pRenderTarget);
 	HRESULT ResizeShaderPass(IDirect3DTexture9* pTexture, IDirect3DSurface9* pRenderTarget, const CRect& srcRect, const CRect& dstRect);

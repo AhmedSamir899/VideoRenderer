@@ -535,18 +535,21 @@ HRESULT CDX9VideoProcessor::InitInternal(bool bFullCreate, bool* pChangeDevice)
 		hr = m_pD3DDeviceManager->ResetDevice(m_pD3DDevEx, m_nResetTocken);
 		if (FAILED(hr)) {
 			DLog(L"CDX9VideoProcessor::InitInternal() : ResetDevice() failed with error {}", HR2Str(hr));
+			g_bInitVP = false;
 			return E_FAIL;
 		}
 
 		hr = m_DXVA2VP.InitVideoService(m_pD3DDevEx, m_VendorId);
 		if (FAILED(hr)) {
 			DLog(L"CDX9VideoProcessor::InitInternal() : m_DXVA2VP.InitVideoService() failed with error {}", HR2Str(hr));
+			g_bInitVP = false;
 			return E_FAIL;
 		}
 
 		if (m_pFilter->m_inputMT.IsValid()) {
 			if (!InitMediaType(&m_pFilter->m_inputMT)) { // restore DXVA2VideoProcessor after m_DXVA2VP.InitVideoService()
 				ReleaseDevice();
+				g_bInitVP = false;
 				return E_FAIL;
 			}
 		}
@@ -1040,7 +1043,7 @@ void CDX9VideoProcessor::CalcStatsParams()
 		if (S_OK == m_Font3D.CreateFontBitmap(L"Consolas", m_StatsFontH, 0)) {
 			SIZE charSize = m_Font3D.GetMaxCharMetric();
 			m_StatsRect.right  = m_StatsRect.left + 61 * charSize.cx + 5 + 3;
-			m_StatsRect.bottom = m_StatsRect.top + 19 * charSize.cy + 5 + 3;
+			m_StatsRect.bottom = m_StatsRect.top + 20 * charSize.cy + 5 + 3;
 			m_StatsBackground.Set(m_StatsRect, D3DCOLOR_ARGB(80, 0, 0, 0));
 		}
 
@@ -1630,6 +1633,7 @@ HRESULT CDX9VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTim
 	hr = m_pD3DDevEx->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &pBackBuffer);
 	if (FAILED(hr)) {
 		DLog(L"CDX9VideoProcessor::Render() : GetBackBuffer() failed with error {}", HR2Str(hr));
+		m_pD3DDevEx->EndScene();
 		return hr;
 	}
 
@@ -1722,6 +1726,7 @@ HRESULT CDX9VideoProcessor::FillBlack()
 	hr = m_pD3DDevEx->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &pBackBuffer);
 	if (FAILED(hr)) {
 		DLog(L"CDX9VideoProcessor::Render() : FillBlack() failed with error {}", HR2Str(hr));
+		m_pD3DDevEx->EndScene();
 		return hr;
 	}
 
@@ -2208,6 +2213,17 @@ void CDX9VideoProcessor::Flush()
 	}
 
 	m_rtStart = 0;
+	ResetHdrMeasureState();
+}
+
+void CDX9VideoProcessor::ResetMetadata(bool resetDovi)
+{
+	m_fSdrMetaMaxCLL = 0.0f;
+	m_fSdrMetaMaxMasteringNits = 0.0f;
+	if (resetDovi) {
+		m_Dovi = {};
+	}
+	ResetHdrMeasureState();
 }
 
 void CDX9VideoProcessor::ClearPreScaleShaders()
@@ -2590,16 +2606,15 @@ HRESULT CDX9VideoProcessor::InitHdrMeasure(const UINT width, const UINT height)
 			return hr;
 		}
 	}
+	m_pD3DDevEx->CreateOffscreenPlainSurface(2, 1, D3DFMT_A32B32G32R32F, D3DPOOL_SYSTEMMEM, &m_pHdrStateStaging, nullptr);
 	for (auto& tex : m_TexHdrState) {
 		HRESULT hr = tex.Create(m_pD3DDevEx, D3DFMT_A32B32G32R32F, 2, 1, D3DUSAGE_RENDERTARGET);
 		if (FAILED(hr)) {
 			ReleaseHdrMeasure();
 			return hr;
 		}
-		// zero means nothing has been measured yet, which the state shader starts from
-		m_pD3DDevEx->ColorFill(tex.pSurface, nullptr, D3DCOLOR_ARGB(0, 0, 0, 0));
 	}
-	m_pD3DDevEx->CreateOffscreenPlainSurface(2, 1, D3DFMT_A32B32G32R32F, D3DPOOL_SYSTEMMEM, &m_pHdrStateStaging, nullptr);
+	ResetHdrMeasureState();
 
 	HRESULT hr = S_OK;
 	if (!m_pPSHdrPeakFirst) {
@@ -2630,6 +2645,32 @@ void CDX9VideoProcessor::ReleaseHdrMeasure()
 	m_pPSHdrPeakFirst.Release();
 	m_pPSHdrPeakDown.Release();
 	m_pPSHdrPeakState.Release();
+	m_nHdrStateWrite = 0;
+	m_bHdrStatsCopyPending = false;
+	m_fHdrMeasuredPeakNits = 0.0f;
+}
+
+void CDX9VideoProcessor::ResetHdrMeasureState()
+{
+	if (m_pD3DDevEx) {
+		bool stagingZeroed = false;
+		if (m_pHdrStateStaging) {
+			D3DLOCKED_RECT lr = {};
+			if (S_OK == m_pHdrStateStaging->LockRect(&lr, nullptr, 0)) {
+				memset(lr.pBits, 0, 2 * 4 * sizeof(float));
+				m_pHdrStateStaging->UnlockRect();
+				stagingZeroed = true;
+			}
+		}
+		for (auto& tex : m_TexHdrState) {
+			if (!tex.pSurface) {
+				continue;
+			}
+			if (!stagingZeroed || FAILED(m_pD3DDevEx->UpdateSurface(m_pHdrStateStaging, nullptr, tex.pSurface, nullptr))) {
+				m_pD3DDevEx->ColorFill(tex.pSurface, nullptr, D3DCOLOR_ARGB(0, 0, 0, 0));
+			}
+		}
+	}
 	m_nHdrStateWrite = 0;
 	m_bHdrStatsCopyPending = false;
 	m_fHdrMeasuredPeakNits = 0.0f;
@@ -3540,6 +3581,9 @@ HRESULT CDX9VideoProcessor::DrawStats(IDirect3DSurface9* pRenderTarget)
 	str.append(m_strStatsHDR);
 	if (m_bSdrMeasureActive && m_fHdrMeasuredPeakNits > 0.0f) {
 		str += std::format(L"\nHDR measured  : used {:.0f} nits", m_fHdrMeasuredPeakNits);
+	}
+	else if (m_bSdrMeasurePeak && m_bConvertToSdr && SourceIsHDR10orHLG() && !m_bSdrMeasureActive) {
+		str.append(L"\nHDR measured  : metadata fallback (shader VP)");
 	}
 	str.append(m_strStatsPresent);
 

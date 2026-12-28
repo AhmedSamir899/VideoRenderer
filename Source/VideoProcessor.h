@@ -257,6 +257,7 @@ public:
 
 	void Start() { m_rtStart = 0; }
 	virtual void Flush() = 0;
+	virtual void ResetMetadata(bool /*resetDovi*/ = true) {}
 	virtual HRESULT Reset(bool bDisplayModeChange) = 0;
 
 	virtual bool IsInit() const { return false; }

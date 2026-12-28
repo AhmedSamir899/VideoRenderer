@@ -113,6 +113,7 @@
     <ClInclude Include="ActiveAreaDetector.h" />
     <ClInclude Include="EwaJincLut.h" />
     <ClInclude Include="AutoProfile.h" />
+    <ClInclude Include="DisplayLut.h" />
     <ClInclude Include="Lut3DLoader.h" />
     <ClInclude Include="DX9Helper.h" />
     <ClInclude Include="DX9VideoProcessor.h" />

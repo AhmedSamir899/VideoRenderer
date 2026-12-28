@@ -28,6 +28,9 @@
 
 int ValueDXVA2toD3D11(const DXVA2_Fixed32 fixed, const D3D11_VIDEO_PROCESSOR_FILTER_RANGE& range)
 {
+	if (range.Multiplier == 0.0f) {
+		return range.Default;
+	}
 	float value = DXVA2FixedToFloat(fixed) / range.Multiplier;
 	const float k = range.Multiplier * range.Default;
 	if (k > 1.0f) {
@@ -554,10 +557,10 @@ void CD3D11VP::SetRotation(D3D11_VIDEO_PROCESSOR_ROTATION rotation)
 
 void CD3D11VP::SetProcAmpValues(DXVA2_ProcAmpValues *pValues)
 {
-	m_VPFilters[0].value = ValueDXVA2toD3D11(pValues->Brightness, m_VPFilters[0].range);
-	m_VPFilters[1].value = ValueDXVA2toD3D11(pValues->Contrast,   m_VPFilters[1].range);
-	m_VPFilters[2].value = ValueDXVA2toD3D11(pValues->Hue,        m_VPFilters[2].range);
-	m_VPFilters[3].value = ValueDXVA2toD3D11(pValues->Saturation, m_VPFilters[3].range);
+	if (m_VPFilters[0].support) { m_VPFilters[0].value = ValueDXVA2toD3D11(pValues->Brightness, m_VPFilters[0].range); }
+	if (m_VPFilters[1].support) { m_VPFilters[1].value = ValueDXVA2toD3D11(pValues->Contrast,   m_VPFilters[1].range); }
+	if (m_VPFilters[2].support) { m_VPFilters[2].value = ValueDXVA2toD3D11(pValues->Hue,        m_VPFilters[2].range); }
+	if (m_VPFilters[3].support) { m_VPFilters[3].value = ValueDXVA2toD3D11(pValues->Saturation, m_VPFilters[3].range); }
 	m_bUpdateFilters = true;
 }
 
@@ -911,17 +914,17 @@ HRESULT CD3D11VP::Process(ID3D11Texture2D* pRenderTarget, const D3D11_VIDEO_FRAM
 
 	if (!second) {
 		m_pVideoContext->VideoProcessorSetStreamFrameFormat(m_pVideoProcessor, 0, sampleFormat);
+	}
 
-		if (m_bUpdateFilters) {
-			for (UINT i = 0; i < std::size(m_VPFilters); i++) {
-				auto& filter = m_VPFilters[i];
-				if (filter.support) {
-					BOOL bEnable = (filter.value != filter.range.Default);
-					m_pVideoContext->VideoProcessorSetStreamFilter(m_pVideoProcessor, 0, (D3D11_VIDEO_PROCESSOR_FILTER)i, bEnable, filter.value);
-				}
+	if (m_bUpdateFilters) {
+		for (UINT i = 0; i < std::size(m_VPFilters); i++) {
+			auto& filter = m_VPFilters[i];
+			if (filter.support) {
+				BOOL bEnable = (filter.value != filter.range.Default);
+				m_pVideoContext->VideoProcessorSetStreamFilter(m_pVideoProcessor, 0, (D3D11_VIDEO_PROCESSOR_FILTER)i, bEnable, filter.value);
 			}
-			m_bUpdateFilters = false;
 		}
+		m_bUpdateFilters = false;
 	}
 
 	D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC OutputViewDesc = {};

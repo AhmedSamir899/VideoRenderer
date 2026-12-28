@@ -22,6 +22,9 @@
 #include <icm.h>
 #include "DisplayConfig.h"
 
+#ifndef WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE
+#define WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE static_cast<WCS_PROFILE_MANAGEMENT_SCOPE>(0)
+#endif
 #ifndef WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER
 #define WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER static_cast<WCS_PROFILE_MANAGEMENT_SCOPE>(1)
 #endif
@@ -160,22 +163,41 @@ static void QueryDisplayColorProfiles(LUID adapterId, UINT32 sourceId, std::wstr
 		return;
 	}
 
+	using PFN_ColorProfileGetDisplayUserScope = HRESULT(WINAPI*)(LUID, UINT32, WCS_PROFILE_MANAGEMENT_SCOPE*);
 	using PFN_ColorProfileGetDisplayDefault = HRESULT(WINAPI*)(WCS_PROFILE_MANAGEMENT_SCOPE, LUID, UINT32, COLORPROFILETYPE, COLORPROFILESUBTYPE, LPWSTR*);
+	auto pfnGetScope = reinterpret_cast<PFN_ColorProfileGetDisplayUserScope>(
+		GetProcAddress(hMscms, "ColorProfileGetDisplayUserScope"));
 	auto pfn = reinterpret_cast<PFN_ColorProfileGetDisplayDefault>(
 		GetProcAddress(hMscms, "ColorProfileGetDisplayDefault"));
 	auto pfnGetColorDir = reinterpret_cast<PFN_GetColorDirectoryW>(
 		GetProcAddress(hMscms, "GetColorDirectoryW"));
 	if (pfn) {
-		LPWSTR pPath = nullptr;
-		if (SUCCEEDED(pfn(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, adapterId, sourceId, CPT_ICC, CPST_STANDARD_DISPLAY_COLOR_MODE, &pPath)) && pPath) {
-			outSdr = ResolveColorProfilePath(pPath, pfnGetColorDir);
-			LocalFree(pPath);
-		}
-		pPath = nullptr;
-		if (SUCCEEDED(pfn(WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER, adapterId, sourceId, CPT_ICC, CPST_EXTENDED_DISPLAY_COLOR_MODE, &pPath)) && pPath) {
-			outHdr = ResolveColorProfilePath(pPath, pfnGetColorDir);
-			LocalFree(pPath);
-		}
+		auto queryDefault = [&](COLORPROFILESUBTYPE subType, std::wstring& outPath) {
+			WCS_PROFILE_MANAGEMENT_SCOPE scope = WCS_PROFILE_MANAGEMENT_SCOPE_CURRENT_USER;
+			if (pfnGetScope) {
+				WCS_PROFILE_MANAGEMENT_SCOPE queriedScope = WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE;
+				if (SUCCEEDED(pfnGetScope(adapterId, sourceId, &queriedScope))) {
+					scope = queriedScope;
+				}
+			}
+			LPWSTR pPath = nullptr;
+			HRESULT hr = pfn(scope, adapterId, sourceId, CPT_ICC, subType, &pPath);
+			if ((FAILED(hr) || !pPath || !*pPath) && scope != WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE) {
+				if (pPath) {
+					LocalFree(pPath);
+					pPath = nullptr;
+				}
+				hr = pfn(WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE, adapterId, sourceId, CPT_ICC, subType, &pPath);
+			}
+			if (SUCCEEDED(hr) && pPath) {
+				outPath = ResolveColorProfilePath(pPath, pfnGetColorDir);
+				LocalFree(pPath);
+			} else if (pPath) {
+				LocalFree(pPath);
+			}
+		};
+		queryDefault(CPST_STANDARD_DISPLAY_COLOR_MODE, outSdr);
+		queryDefault(CPST_EXTENDED_DISPLAY_COLOR_MODE, outHdr);
 	}
 
 	FreeLibrary(hMscms);
@@ -272,7 +294,7 @@ bool GetDisplayConfig(const wchar_t* displayName, DisplayConfig_t& displayConfig
 
 					displayConfig.outputTechnology = path.targetInfo.outputTechnology;
 					displayConfig.sdrWhiteNits = QueryDisplaySdrWhiteLevel(path.targetInfo.adapterId, path.targetInfo.id);
-					QueryDisplayColorProfiles(path.sourceInfo.adapterId, path.sourceInfo.id,
+					QueryDisplayColorProfiles(path.targetInfo.adapterId, path.sourceInfo.id,
 						displayConfig.sdrColorProfilePath, displayConfig.hdrColorProfilePath);
 					memcpy(displayConfig.displayName, source.viewGdiDeviceName, sizeof(displayConfig.displayName));
 

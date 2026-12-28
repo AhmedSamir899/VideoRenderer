@@ -24,6 +24,7 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -72,6 +73,7 @@ namespace Lut3D {
 
 		// Windows editors often save a UTF-8 byte order mark, it would hide the first keyword or number
 		std::istringstream iss(text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? text.substr(3) : text);
+		iss.imbue(std::locale::classic());
 		std::string line;
 		while (std::getline(iss, line)) {
 			// Strip leading whitespace and ignore empty lines / comments
@@ -80,6 +82,7 @@ namespace Lut3D {
 				continue;
 			}
 			std::istringstream ls(line.substr(first));
+			ls.imbue(std::locale::classic());
 			std::string tok;
 			ls >> tok;
 			if (tok == "TITLE" || tok == "LUT_1D_SIZE") {
@@ -96,18 +99,30 @@ namespace Lut3D {
 				continue;
 			}
 			if (tok == "DOMAIN_MIN") {
-				if (!(ls >> domMin[0] >> domMin[1] >> domMin[2])) return false;
+				if (!data.empty() || !(ls >> domMin[0] >> domMin[1] >> domMin[2])) return false;
 				continue;
 			}
 			if (tok == "DOMAIN_MAX") {
-				if (!(ls >> domMax[0] >> domMax[1] >> domMax[2])) return false;
+				if (!data.empty() || !(ls >> domMax[0] >> domMax[1] >> domMax[2])) return false;
+				continue;
+			}
+			if (tok == "LUT_3D_INPUT_RANGE") {
+				float lo = 0.0f, hi = 1.0f;
+				if (!data.empty() || !(ls >> lo >> hi)) return false;
+				domMin[0] = domMin[1] = domMin[2] = lo;
+				domMax[0] = domMax[1] = domMax[2] = hi;
 				continue;
 			}
 			// Numeric RGB triplet
 			std::istringstream ns(line.substr(first));
+			ns.imbue(std::locale::classic());
 			float r = 0, g = 0, b = 0;
 			if (ns >> r >> g >> b) {
-				if (!std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b)) {
+				std::string extra;
+				if (ns >> extra && extra[0] != '#') {
+					return false;
+				}
+				if (N == 0 || !std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b)) {
 					return false;
 				}
 				data.push_back(std::clamp(r, 0.0f, 1.0f));
@@ -157,6 +172,7 @@ namespace Lut3D {
 
 		// Windows editors often save a UTF-8 byte order mark, it would hide the first keyword or number
 		std::istringstream iss(text.compare(0, 3, "\xEF\xBB\xBF") == 0 ? text.substr(3) : text);
+		iss.imbue(std::locale::classic());
 		std::string line;
 		bool skippedHeader = false;
 		while (std::getline(iss, line)) {
@@ -165,6 +181,7 @@ namespace Lut3D {
 				continue;
 			}
 			std::istringstream ns(line.substr(first));
+			ns.imbue(std::locale::classic());
 			std::vector<float> vals;
 			float v = 0;
 			while (ns >> v) {

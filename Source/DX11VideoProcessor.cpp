@@ -548,7 +548,7 @@ void CDX11VideoProcessor::FillDisplayParams()
 	m_bACMEnabled = false;
 
 	MONITORINFOEXW mi = { sizeof(mi) };
-	GetMonitorInfoW(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTOPRIMARY), reinterpret_cast<LPMONITORINFO>(&mi));
+	GetMonitorInfoW(MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST), reinterpret_cast<LPMONITORINFO>(&mi));
 	DisplayConfig_t displayConfig = {};
 
 	if (GetDisplayConfig(mi.szDevice, displayConfig)) {
@@ -570,7 +570,8 @@ void CDX11VideoProcessor::FillDisplayParams()
 				if (size >= 132 && size <= 16 * 1024 * 1024) {
 					std::vector<uint8_t> buf(static_cast<size_t>(size));
 					f.seekg(0, std::ios::beg);
-					if (f.read(reinterpret_cast<char*>(buf.data()), size)) {
+					if (f.read(reinterpret_cast<char*>(buf.data()), size)
+							&& buf[36] == 'a' && buf[37] == 'c' && buf[38] == 's' && buf[39] == 'p') {
 						m_DisplayProfile.hasValidIcc = true;
 						m_DisplayProfile.iccHasMhc2Conflict = Lut3D::IccBufferHasMhc2Tag(buf.data(), buf.size());
 					}
@@ -662,6 +663,7 @@ HRESULT CDX11VideoProcessor::Init(const HWND hwnd, const bool displayHdrChanged,
 		if (m_hWnd &&
 				(!m_pDXGISwapChain1 || m_bExclusiveScreen != m_pFilter->m_bExclusiveScreen || bWindowChanged)) {
 			InitSwapChain(bWindowChanged);
+			UpdatePostScaleTexures();
 			UpdateStatsStatic();
 			m_pFilter->OnDisplayModeChange();
 		}
@@ -1017,10 +1019,16 @@ float CDX11VideoProcessor::GetSdrToneMappingPeak() const
 	if (!m_bSdrToneMapping) {
 		return 0.0f;
 	}
-	const auto& meta = m_hdr10.bValid ? m_hdr10 : m_lastHdr10;
+	const bool useCur = m_hdr10.bValid || m_hdr10.hdr10.MaxContentLightLevel > 0;
+	const float maxCLL = useCur
+		? static_cast<float>(m_hdr10.hdr10.MaxContentLightLevel)
+		: (m_lastHdr10.bValid ? static_cast<float>(m_lastHdr10.hdr10.MaxContentLightLevel) : 0.0f);
+	const float maxMaster = m_hdr10.bValid
+		? static_cast<float>(m_hdr10.hdr10.MaxMasteringLuminance)
+		: (m_lastHdr10.bValid ? static_cast<float>(m_lastHdr10.hdr10.MaxMasteringLuminance) : 0.0f);
 	return SdrToneMappingPeakNits(
-		meta.bValid ? static_cast<float>(meta.hdr10.MaxContentLightLevel) : 0.0f,
-		meta.bValid ? static_cast<float>(meta.hdr10.MaxMasteringLuminance) : 0.0f, // in nits, as CopySample stores it
+		maxCLL,
+		maxMaster, // in nits, as CopySample stores it
 		m_Dovi.bValid ? &m_Dovi.msd : nullptr,
 		m_iSDRDisplayNits);
 }
@@ -1166,6 +1174,18 @@ void CDX11VideoProcessor::ReleaseHdrMeasure()
 	m_pCSHdrHist.Release();
 }
 
+void CDX11VideoProcessor::ResetHdrMeasureState()
+{
+	if (m_pHdrStateBuffer && m_pDeviceContext) {
+		const float zeros[4] = {};
+		const D3D11_BOX box = { 0, 0, 0, sizeof(zeros), 1, 1 }; // clears state[0], setting initialized = 0
+		m_pDeviceContext->UpdateSubresource(m_pHdrStateBuffer, 0, &box, zeros, sizeof(zeros), 0);
+	}
+	m_bHdrStatsCopyPending = false;
+	m_fHdrMeasuredPeakNits = 0.0f;
+	m_fHdrSmoothedPeakNits = 0.0f;
+}
+
 // Measures the frame the conversion is about to process and leaves the smoothed peak in
 // m_pHdrStateBuffer, where the measuring variant of the conversion shader picks it up.
 void CDX11VideoProcessor::CropMeasureRect(CRect& r, const PictureArea_t& area) const
@@ -1233,7 +1253,7 @@ HRESULT CDX11VideoProcessor::MeasureHdrPeak(const Tex2D_t& tex, const CRect& rec
 	// that is wanted.  madVR never restarts it, so off is what matches madVR.
 	const HdrResolveConstants_t resolveConstants = {
 		frameTime, kHdrReleaseSeconds, m_bSdrPeakSceneCuts ? kHdrSceneCutPQ : kHdrNoSceneCutPQ, kHdrPeakFraction,
-		m_iSdrPeakWindowMs / 1000.0f, static_cast<float>(m_iSdrPeakFloorNits)
+		m_iSdrPeakWindowMs / 1000.0f, m_bSdrMeasureActive ? static_cast<float>(m_iSdrPeakFloorNits) : 0.0f
 	};
 	m_pDeviceContext->UpdateSubresource(m_pHdrMeasureConstants, 0, nullptr, &measureConstants, 0, 0);
 	m_pDeviceContext->UpdateSubresource(m_pHdrResolveConstants, 0, nullptr, &resolveConstants, 0, 0);
@@ -1297,7 +1317,9 @@ void CDX11VideoProcessor::ReadHdrMeasureStats()
 
 void CDX11VideoProcessor::SetShaderLuminanceParams()
 {
-	FLOAT cbuffer[4] = { 10000.0f / m_iSDRDisplayNits, GetSdrToneMappingPeak(), 0, 0 };
+	const float peak = GetSdrToneMappingPeak();
+	m_fLastSdrPeak = peak;
+	FLOAT cbuffer[4] = { 10000.0f / m_iSDRDisplayNits, peak, 0, 0 };
 
 	if (m_pCorrectionConstants) {
 		m_pDeviceContext->UpdateSubresource(m_pCorrectionConstants, 0, nullptr, &cbuffer, 0, 0);
@@ -1624,7 +1646,7 @@ void CDX11VideoProcessor::CalcStatsParams()
 		if (S_OK == m_Font3D.CreateFontBitmap(L"Consolas", m_StatsFontH, 0)) {
 			SIZE charSize = m_Font3D.GetMaxCharMetric();
 			m_StatsRect.right  = m_StatsRect.left + 61 * charSize.cx + 5 + 3;
-			m_StatsRect.bottom = m_StatsRect.top + 19 * charSize.cy + 5 + 3;
+			m_StatsRect.bottom = m_StatsRect.top + 22 * charSize.cy + 5 + 3;
 		}
 		m_StatsBackground.Set(m_StatsRect, rtSize, D3DCOLOR_ARGB(80, 0, 0, 0));
 
@@ -1709,7 +1731,9 @@ HRESULT CDX11VideoProcessor::SetDevice(ID3D11Device *pDevice, ID3D11DeviceContex
 
 	// for d3d11 subtitles
 	CComQIPtr<ID3D10Multithread> pMultithread(m_pDeviceContext);
-	pMultithread->SetMultithreadProtected(TRUE);
+	if (pMultithread) {
+		pMultithread->SetMultithreadProtected(TRUE);
+	}
 
 	CComPtr<IDXGIDevice> pDXGIDevice;
 	hr = m_pDevice->QueryInterface(IID_PPV_ARGS(&pDXGIDevice));
@@ -2013,13 +2037,16 @@ HRESULT CDX11VideoProcessor::InitSwapChain(bool bWindowChanged)
 								if (SUCCEEDED(pDXGIOutput6->GetDesc1(&desc1Out))) {
 									m_DisplayProfile.hdrEnabled = m_bHdrDisplayModeEnabled; // Windows HDR state, not the swap chain format
 									m_DisplayProfile.acmEnabled = m_bACMEnabled;
-									m_DisplayProfile.hasLuminanceRange = true;
+									m_DisplayProfile.hasLuminanceRange = desc1Out.MaxLuminance > 0.0f
+										&& std::isfinite(desc1Out.MinLuminance)
+										&& desc1Out.MinLuminance >= 0.0f
+										&& desc1Out.MinLuminance < desc1Out.MaxLuminance;
 									m_DisplayProfile.bitsPerColor = static_cast<int>(desc1Out.BitsPerColor);
 									m_DisplayProfile.minLuminanceNits = desc1Out.MinLuminance;
-									m_DisplayProfile.maxLuminanceNits = bHdrOutput
+									m_DisplayProfile.maxLuminanceNits = m_bHdrDisplayModeEnabled
 										? AutoProfile::SanitizeHdrMaxNits(desc1Out.MaxLuminance)
 										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxLuminance > 0.0f ? desc1Out.MaxLuminance : 300.0f, 300.0f, 80.0f, 1000.0f);
-									m_DisplayProfile.maxFullFrameNits = bHdrOutput
+									m_DisplayProfile.maxFullFrameNits = m_bHdrDisplayModeEnabled
 										? AutoProfile::SanitizeHdrMaxNits(desc1Out.MaxFullFrameLuminance)
 										: AutoProfile::SanitizeFiniteClamp(desc1Out.MaxFullFrameLuminance > 0.0f ? desc1Out.MaxFullFrameLuminance : 300.0f, 300.0f, 80.0f, 1000.0f);
 									m_DisplayProfile.primaries = {
@@ -2364,6 +2391,11 @@ BOOL CDX11VideoProcessor::InitMediaType(const CMediaType* pmt)
 	m_pPSHDR10ToneMapping.Release();
 	m_pHDR10ToneMappingConstants.Release();
 	m_pDoViDynamicConstants.Release();
+	m_bSdrMeasureActive = false;
+	m_bHdrLocalMeasureActive = false;
+	m_lastHDRParamsConstantBuffer = {};
+	m_lastDoViDynamicConstantsBuffer = {};
+	m_fLastSdrPeak = -1.0f;
 
 	if (m_bHdrAllowSwitchDisplay && m_srcVideoTransferFunction != m_srcExFmt.VideoTransferFunction) {
 		auto ret = HandleHDRToggle();
@@ -2799,9 +2831,9 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 			if (SUCCEEDED(hr) && size == sizeof(MediaSideDataHDRContentLightLevel)) {
 				m_hdr10.hdr10.MaxContentLightLevel      = hdrCLL->MaxCLL;
 				m_hdr10.hdr10.MaxFrameAverageLightLevel = hdrCLL->MaxFALL;
-				if (m_bSdrToneMapping) {
-					SetShaderLuminanceParams(); // the curve is built from this
-				}
+			}
+			if (m_bSdrToneMapping && GetSdrToneMappingPeak() != m_fLastSdrPeak) {
+				SetShaderLuminanceParams(); // the curve is built from this
 			}
 		}
 
@@ -2939,7 +2971,7 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 
 						auto& Level2 = pDOVIMetadata->Extensions[i].Level2;
 
-						if (!m_bHdrPassthroughSupport) {
+						if (!IsHdrPassthroughActive()) {
 							if (Level2.target_max_pq < max_target_max_pq) {
 								max_target_max_pq = Level2.target_max_pq;
 								upper_index = i;
@@ -3023,8 +3055,6 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 					m_DoviExtensionMetadata.L2.trim_chroma_weight = t_chroma / 4096.0f;
 				}
 
-				SetDolbyVisionDynamicParams();
-
 				m_DoviExtensionMetadata.L5 = {};
 				for (uint32_t i = 0; i < LAV_DOVI_MAX_EXTENSIONS; ++i) {
 					if (pDOVIMetadata->Extensions[i].level == 5) {
@@ -3062,36 +3092,49 @@ HRESULT CDX11VideoProcessor::CopySample(IMediaSample* pSample)
 					SetShaderLuminanceParams(); // the curve is built from the levels in the RPU
 				}
 
-				if (m_D3D11VP.IsReady()) {
-					InitMediaType(&m_pFilter->m_inputMT);
-				}
-				else if (doviStateChanged) {
-					UpdateStatsStatic();
-				}
-
-				if (bYCCtoRGBChanged) {
-					DLog(L"CDX11VideoProcessor::CopySample() : DoVi ycc_to_rgb_matrix is changed");
-					SetShaderConvertColorParams();
-				}
-				if (bRGBtoLMSChanged || bMMRChanged) {
-					DLogIf(bRGBtoLMSChanged, L"CDX11VideoProcessor::CopySample() : DoVi rgb_to_lms_matrix is changed");
-					DLogIf(bMMRChanged, L"CDX11VideoProcessor::CopySample() : DoVi has_mmr is changed");
-					UpdateConvertColorShader();
-				}
-				if (bMappingCurvesChanged) {
-					if (m_Dovi.bHasMMR) {
-						hr = SetShaderDoviCurves();
-					} else {
-						hr = SetShaderDoviCurvesPoly();
-					}
-				}
-
+				bool reinitDone = false;
 				if (doviStateChanged && !SourceIsHDR10orHLG()) {
 					ReleaseSwapChain();
 					Init(m_hWnd, false);
 
 					m_srcVideoTransferFunction = 0;
 					InitMediaType(&m_pFilter->m_inputMT);
+					reinitDone = true;
+				}
+				else if (m_D3D11VP.IsReady()) {
+					InitMediaType(&m_pFilter->m_inputMT);
+					reinitDone = true;
+				}
+				else if (doviStateChanged) {
+					UpdateStatsStatic();
+				}
+
+				if (reinitDone) {
+					SetDolbyVisionDynamicParams();
+					if (m_Dovi.bHasMMR) {
+						hr = SetShaderDoviCurves();
+					} else {
+						hr = SetShaderDoviCurvesPoly();
+					}
+				}
+				else {
+					SetDolbyVisionDynamicParams();
+					if (bYCCtoRGBChanged) {
+						DLog(L"CDX11VideoProcessor::CopySample() : DoVi ycc_to_rgb_matrix is changed");
+						SetShaderConvertColorParams();
+					}
+					if (bRGBtoLMSChanged || bMMRChanged) {
+						DLogIf(bRGBtoLMSChanged, L"CDX11VideoProcessor::CopySample() : DoVi rgb_to_lms_matrix is changed");
+						DLogIf(bMMRChanged, L"CDX11VideoProcessor::CopySample() : DoVi has_mmr is changed");
+						UpdateConvertColorShader();
+					}
+					if (bMappingCurvesChanged) {
+						if (m_Dovi.bHasMMR) {
+							hr = SetShaderDoviCurves();
+						} else {
+							hr = SetShaderDoviCurvesPoly();
+						}
+					}
 				}
 			}
 		}
@@ -3262,6 +3305,12 @@ HRESULT CDX11VideoProcessor::Render(int field, const REFERENCE_TIME frameStartTi
 							if (m_DoviMaxFrameAverageLightLevel) {
 								m_lastHdr10.hdr10.MaxFrameAverageLightLevel = m_DoviMaxFrameAverageLightLevel;
 							}
+							if (!m_lastHdr10.hdr10.MaxContentLightLevel && m_hdr10.hdr10.MaxContentLightLevel) {
+								m_lastHdr10.hdr10.MaxContentLightLevel = m_hdr10.hdr10.MaxContentLightLevel;
+							}
+							if (!m_lastHdr10.hdr10.MaxFrameAverageLightLevel && m_hdr10.hdr10.MaxFrameAverageLightLevel) {
+								m_lastHdr10.hdr10.MaxFrameAverageLightLevel = m_hdr10.hdr10.MaxFrameAverageLightLevel;
+							}
 
 							if (m_bHdrPassthrough) {
 								hr = m_pDXGISwapChain4->SetHDRMetaData(DXGI_HDR_METADATA_TYPE_HDR10, sizeof(DXGI_HDR_METADATA_HDR10), &m_lastHdr10.hdr10);
@@ -3416,6 +3465,7 @@ void CDX11VideoProcessor::RenderAbOriginal(ID3D11Texture2D* pBackBuffer)
 		}
 	};
 
+	const bool prevDitherUsed = m_bDitherUsed;
 	m_bAbBypass = true;
 	if (changeSaturation) {
 		m_DXVA2ProcAmpValues.Saturation = m_DXVA2ProcAmpRanges[3].DefaultValue;
@@ -3427,6 +3477,7 @@ void CDX11VideoProcessor::RenderAbOriginal(ID3D11Texture2D* pBackBuffer)
 		applySaturation();
 	}
 	m_bAbBypass = false;
+	m_bDitherUsed = prevDitherUsed;
 	if (FAILED(hr)) {
 		return;
 	}
@@ -3439,12 +3490,14 @@ void CDX11VideoProcessor::RenderAbOriginal(ID3D11Texture2D* pBackBuffer)
 
 	CComPtr<ID3D11RenderTargetView> pBackView;
 	if (SUCCEEDED(m_pDevice->CreateRenderTargetView(pBackBuffer, nullptr, &pBackView))) {
-		const float v = m_bHdrDisplayModeEnabled ? 0.58f : 1.0f; // PQ 0.58 is about 200 nits
-		const FLOAT line[4] = { v, v, v, 1.0f };
-		const D3D11_RECT rect = { std::max<LONG>(split - 1, 0), std::max<LONG>(m_videoRect.top, 0), std::min<LONG>(split + 1, desc.Width),
-			std::min<LONG>(m_videoRect.bottom, desc.Height) };
+		const BYTE v = (m_currentSwapChainColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020) ? 148 : 255; // PQ ~190 nits
+		const RECT rect = { std::max<LONG>(split - 1, 0), std::max<LONG>(m_videoRect.top, 0),
+			std::min<LONG>(split + 1, static_cast<LONG>(desc.Width)),
+			std::min<LONG>(m_videoRect.bottom, static_cast<LONG>(desc.Height)) };
 		if (rect.left < rect.right && rect.top < rect.bottom) {
-			m_pDeviceContext->ClearView(pBackView, line, &rect, 1);
+			const SIZE rtSize = { static_cast<LONG>(desc.Width), static_cast<LONG>(desc.Height) };
+			m_Rect3D.Set(rect, rtSize, D3DCOLOR_XRGB(v, v, v));
+			m_Rect3D.Draw(pBackView, rtSize);
 		}
 	}
 }
@@ -3513,7 +3566,7 @@ void CDX11VideoProcessor::UpdateTexures()
 	HRESULT hr = S_OK;
 
 	if (m_D3D11VP.IsReady()) {
-		if (m_bVPScaling) {
+		if (EffectiveVPScaling()) {
 			CSize texsize = m_videoRect.Size();
 			hr = m_TexConvertOutput.CheckCreate(m_pDevice, m_D3D11OutputFmt, texsize.cx, texsize.cy, Tex2D_DefaultShaderRTarget);
 			if (FAILED(hr)) {
@@ -3555,11 +3608,12 @@ void CDX11VideoProcessor::UpdateDisplayLut()
 	}
 
 	std::vector<float> data;
+	const bool fallbackMapGamut = mapGamut || (useIcc && AutoProfile::IsWideGamutPrimaries(p));
 	if (useIcc && DisplayLut::BuildFromIcc(m_sDisplayIccPath, gamma, data, blackRatio)) {
 		m_strDisplayLut = gamma != 2.2f ? L"ICC profile, BT.1886" : L"ICC profile";
 	}
-	else if ((mapGamut || gamma != 2.2f) && DisplayLut::BuildFromPrimaries(p, mapGamut, gamma, data, blackRatio)) {
-		m_strDisplayLut = !mapGamut ? L"BT.1886" : gamma != 2.2f ? L"display gamut, BT.1886" : L"display gamut";
+	else if ((fallbackMapGamut || gamma != 2.2f) && DisplayLut::BuildFromPrimaries(p, fallbackMapGamut, gamma, data, blackRatio)) {
+		m_strDisplayLut = !fallbackMapGamut ? L"BT.1886" : gamma != 2.2f ? L"display gamut, BT.1886" : L"display gamut";
 	}
 	else {
 		return;
@@ -3628,11 +3682,19 @@ HRESULT CDX11VideoProcessor::LoadLut3DFile(const std::wstring& path)
 
 	ReleaseLut3D();
 
-	std::ifstream file(path, std::ios::binary);
+	std::ifstream file(path, std::ios::binary | std::ios::ate);
 	if (!file) {
 		return E_FAIL;
 	}
-	std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	const auto fileSize = file.tellg();
+	if (fileSize <= 0 || fileSize > 64 * 1024 * 1024) {
+		return E_INVALIDARG;
+	}
+	std::string text(static_cast<size_t>(fileSize), '\0');
+	file.seekg(0, std::ios::beg);
+	if (!file.read(text.data(), fileSize)) {
+		return E_FAIL;
+	}
 
 	Lut3D::LutData_t lut;
 	bool loaded = false;
@@ -3694,13 +3756,16 @@ void CDX11VideoProcessor::UpdateAutoProfile()
 	}
 	content.bitDepth = m_iProfileBitDepth > 0 ? m_iProfileBitDepth : 8;
 	content.hdrPassthrough = IsHdrPassthroughActive();
-	if (m_srcRectWidth > 0 && !m_videoRect.IsRectEmpty()) {
-		const UINT shownSrcWidth = (m_iRotation == 90 || m_iRotation == 270) ? m_srcRectHeight : m_srcRectWidth;
-		content.scaleRatio = static_cast<float>(m_videoRect.Width()) / static_cast<float>(std::max(1u, shownSrcWidth));
+	if (m_srcRectWidth > 0 && m_srcRectHeight > 0 && !m_videoRect.IsRectEmpty()) {
+		const UINT shownSrcW = (m_iRotation == 90 || m_iRotation == 270) ? m_srcRectHeight : m_srcRectWidth;
+		const UINT shownSrcH = (m_iRotation == 90 || m_iRotation == 270) ? m_srcRectWidth : m_srcRectHeight;
+		const float sx = static_cast<float>(m_videoRect.Width()) / static_cast<float>(std::max(1u, shownSrcW));
+		const float sy = static_cast<float>(m_videoRect.Height()) / static_cast<float>(std::max(1u, shownSrcH));
+		content.scaleRatio = (sx > 0.0f && sy > 0.0f && std::fabs(std::log(sy)) > std::fabs(std::log(sx))) ? sy : sx;
 	}
 
 	AutoProfile::GpuProfile_t gpu = {};
-	gpu.supportsD3D11VP = m_D3D11VP.IsReady();
+	gpu.supportsD3D11VP = m_D3D11VP.IsVideoDeviceOk();
 	gpu.supportsSM5 = HdrMeasureSupported();
 	gpu.qualityTier = m_GpuGovernor.Tier();
 
@@ -4112,13 +4177,27 @@ HRESULT CDX11VideoProcessor::FinalPass(const Tex2D_t& Tex, ID3D11Texture2D* pRen
 	const bool useLut = useUserLut || useDisplayLut;
 	const UINT lutSize = useUserLut ? m_uLut3DSize : DisplayLut::SIZE;
 	const bool allowFx = !m_bAbBypass && AllowSdrPostFx();
+	const bool needDither =
+		(m_SwapChainFmt == DXGI_FORMAT_B8G8R8A8_UNORM && m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM
+		|| m_SwapChainFmt == DXGI_FORMAT_R10G10B10A2_UNORM && m_InternalTexFmt == DXGI_FORMAT_R16G16B16A16_FLOAT);
+	const bool hasFloatFx = useLut || (allowFx && (m_fFilmGrainStrength > 0.0f || m_fCasSharpness > 0.0f));
+	const bool applyDither = m_bUseDither && m_TexDither.pTexture && (needDither || hasFloatFx);
+	const float invW = 1.0f / Tex.desc.Width;
+	const float invH = 1.0f / Tex.desc.Height;
 	PS_FINAL_PASS_CONSTANTS constants = {
 		{ (float)Tex.desc.Width / dither_size, (float)Tex.desc.Height / dither_size },
 		{ 0.0f, 0.0f },
 		{ useLut ? (lutSize - 1.0f) / lutSize : 0.0f, useLut ? 0.5f / lutSize : 0.0f, useLut ? 1.0f : 0.0f, 0.0f },
-		{ (allowFx && m_TexDither.pTexture) ? m_fFilmGrainStrength : 0.0f, 0.0f, allowFx ? m_fCasSharpness : 0.0f, 0.0f },
-		{ 1.0f / Tex.desc.Width, 1.0f / Tex.desc.Height, (m_bUseDither && m_TexDither.pTexture) ? 1.0f : 0.0f, 0.0f }
+		{ allowFx ? m_fFilmGrainStrength : 0.0f, static_cast<float>(m_SampleCounter & 0x7FFFFFu), allowFx ? m_fCasSharpness : 0.0f, 0.0f },
+		{ invW, invH, applyDither ? 1.0f : 0.0f, 0.0f },
+		{
+			(static_cast<float>(srcRect.left) + 0.5f) * invW,
+			(static_cast<float>(srcRect.top) + 0.5f) * invH,
+			(static_cast<float>(std::max(srcRect.left, srcRect.right - 1)) + 0.5f) * invW,
+			(static_cast<float>(std::max(srcRect.top, srcRect.bottom - 1)) + 0.5f) * invH
+		}
 	};
+	m_bDitherUsed = applyDither;
 	ComputeDitherR2Offset(m_SampleCounter, constants.ditherOffset[0], constants.ditherOffset[1]);
 	D3D11_MAPPED_SUBRESOURCE mr;
 	hr = m_pDeviceContext->Map(m_pFinalPassConstantBuffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mr);
@@ -4139,8 +4218,10 @@ HRESULT CDX11VideoProcessor::FinalPass(const Tex2D_t& Tex, ID3D11Texture2D* pRen
 	VP.MaxDepth = 1.0f;
 
 	// Set resources
-	m_pDeviceContext->PSSetShaderResources(1, 1, &m_TexDither.pShaderResource.p);
-	m_pDeviceContext->PSSetSamplers(1, 1, &m_pSamplerDither.p);
+	if (m_TexDither.pShaderResource) {
+		m_pDeviceContext->PSSetShaderResources(1, 1, &m_TexDither.pShaderResource.p);
+		m_pDeviceContext->PSSetSamplers(1, 1, &m_pSamplerDither.p);
+	}
 	if (useLut) {
 		m_pDeviceContext->PSSetShaderResources(2, 1, useUserLut ? &m_pLut3DSRV.p : &m_pDisplayLutSRV.p);
 		m_pDeviceContext->PSSetSamplers(2, 1, &m_pSamplerLinearClamp.p);
@@ -4216,12 +4297,8 @@ bool CDX11VideoProcessor::IsDebandActive() const
 		return false;
 	}
 
-	// not for HDR that stays PQ/HLG encoded: the thresholds are meant for SDR gamma encoded values
-	if (m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping)) {
-		return false;
-	}
-	if (!m_bConvertToSdr
-			&& (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084 || m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG)) {
+	// not for HDR that stays PQ/HLG encoded or RTX Video HDR: the thresholds are meant for SDR gamma encoded values
+	if (IsHdrEncodedOutput() || m_bVPUseRTXVideoHDR) {
 		return false;
 	}
 
@@ -4323,9 +4400,10 @@ void CDX11VideoProcessor::UpdateFadeDetection(Tex2D_t* pInputTexture, const CRec
 	}
 	m_pDeviceContext->Unmap(m_pFadeStaging[m_FadeFrame % 3], 0);
 
-	// PQ stays PQ-encoded when not converted to SDR; 0.022 covers mastering black (~0.01 nits) without cropping shadow detail.
-	const float barThresh = (!m_bConvertToSdr && m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084)
-		? 0.022f : CActiveAreaDetector::BAR_THRESH;
+	// On D3D11VP, UpdateFadeDetection runs before PQ->SDR correction, so the input texture is still PQ-encoded.
+	const bool inputIsPQ = m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084
+		&& (m_D3D11VP.IsReady() || !m_bConvertToSdr || IsHdrPassthroughActive());
+	const float barThresh = inputIsPQ ? 0.022f : CActiveAreaDetector::BAR_THRESH;
 	m_ActiveAreaDetector.Update(m_FadeLuma.data(), barThresh);
 	m_FadeDetector.Update(m_FadeLuma.data(), rateScale);
 }
@@ -4522,7 +4600,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		&& !(m_Dovi.bValid && m_DoviExtensionMetadata.L5.present);
 	const bool detectFades = bDebandAllowed && m_iDebandFadeStrength > 0 && m_iDebandFadeStrength != m_iDebandStrength;
 
-	if (m_bAbBypass) {
+	if (m_bAbBypass || m_bSkipDisplayLut) {
 		// the normal pass has done the detection for this frame
 	}
 	else if (detectFades || needActiveArea) {
@@ -4587,7 +4665,8 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			m_bVPScalingUseShaders = rSrc.Width() != dstRect.Width() || rSrc.Height() != dstRect.Height();
 		}
 
-		const bool resized = rSrc != dstRect || rotation != 0;
+		const bool halfOUIsFirst = m_pPSHalfOUtoInterlace && !m_pPSCorrection && !m_pPSHDR10ToneMapping && m_pPostScaleShaders.empty();
+		const bool resized = rSrc != dstRect || rotation != 0 || m_bFlip || halfOUIsFirst;
 		m_measurePicture = dstRect;
 		m_measureRotation = resized ? rotation : 0;
 		m_measureFlip = resized && m_bFlip;
@@ -4600,7 +4679,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 
 		if (m_pPSCorrection) {
 			StepSetting();
-			const bool bMeasured = m_bSdrMeasureActive && (m_bAbBypass || MeasureHdrPeak(*pInputTexture, rect) == S_OK);
+			const bool bMeasured = m_bSdrMeasureActive && (m_bAbBypass || m_bSkipDisplayLut || MeasureHdrPeak(*pInputTexture, rect) == S_OK);
 			if (bMeasured) {
 				m_pDeviceContext->PSSetShaderResources(1, 1, &m_pHdrStateSRV.p);
 			}
@@ -4608,7 +4687,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			if (bMeasured) {
 				ID3D11ShaderResourceView* pNullSRV = nullptr;
 				m_pDeviceContext->PSSetShaderResources(1, 1, &pNullSRV);
-				if (!m_bAbBypass) {
+				if (!m_bAbBypass && !m_bSkipDisplayLut) {
 					ReadHdrMeasureStats();
 				}
 			}
@@ -4621,7 +4700,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 				m_pDeviceContext->PSSetConstantBuffers(1, 1, &m_pDoViDynamicConstants.p);
 			}
 
-			const bool bMeasured = m_bHdrLocalMeasureActive && (m_bAbBypass || MeasureHdrPeak(*pInputTexture, rect) == S_OK);
+			const bool bMeasured = m_bHdrLocalMeasureActive && (m_bAbBypass || m_bSkipDisplayLut || MeasureHdrPeak(*pInputTexture, rect) == S_OK);
 			if (bMeasured) {
 				m_pDeviceContext->PSSetShaderResources(1, 1, &m_pHdrStateSRV.p);
 			}
@@ -4629,7 +4708,7 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 			if (bMeasured) {
 				ID3D11ShaderResourceView* pNullSRV = nullptr;
 				m_pDeviceContext->PSSetShaderResources(1, 1, &pNullSRV);
-				if (!m_bAbBypass) {
+				if (!m_bAbBypass && !m_bSkipDisplayLut) {
 					ReadHdrMeasureStats();
 				}
 			}
@@ -4680,7 +4759,6 @@ HRESULT CDX11VideoProcessor::Process(ID3D11Texture2D* pRenderTarget, const CRect
 		if (m_bFinalPass) {
 			StepSetting();
 			hr = FinalPass(*pTex, pRT, rect, rect);
-			m_bDitherUsed = m_bUseDither && m_TexDither.pTexture;
 		}
 	}
 	else {
@@ -4697,6 +4775,14 @@ void CDX11VideoProcessor::SetVideoRect(const CRect& videoRect)
 	m_videoRect = videoRect;
 	UpdateAutoProfile();
 	UpdateRenderRect();
+	if (m_bAutoProfile && m_iTexFormat == TEXFMT_AUTOINT && m_srcParams.cformat != CF_NONE) {
+		const bool want16F = NeedsHighPrecisionInternalTex();
+		const bool is16F = (m_InternalTexFmt == DXGI_FORMAT_R16G16B16A16_FLOAT);
+		if (want16F && !is16F) {
+			UpdateTexParams(m_srcParams.CDepth);
+			UpdatePostScaleTexures();
+		}
+	}
 	UpdateTexures();
 }
 
@@ -4798,20 +4884,30 @@ HRESULT CDX11VideoProcessor::GetCurentImage(long *pDIBImage)
 	const bool bHdrPassthrough = (m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping) && (SourceIsHDR() || m_bVPUseRTXVideoHDR));
 	const bool bSavedHdrPassthrough = m_bHdrPassthrough;
 	const bool bSavedHdrLocalToneMapping = m_bHdrLocalToneMapping;
+	const bool bSavedConvertToSdr = m_bConvertToSdr;
 
 	if (bHdrPassthrough) {
 		m_pPSHDR10ToneMapping.Release();
 		m_pHDR10ToneMappingConstants.Release();
+		m_lastHDRParamsConstantBuffer = {};
 
 		if (m_D3D11VP.IsReady()) {
 			m_pPSCorrection.Release();
 
-			auto resId = (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084 || m_bVPUseRTXVideoHDR) ? IDF_PS_11_CONVERT_PQ_TO_SDR : IDF_PS_11_FIXCONVERT_HLG_TO_SDR;
+			UINT resId = 0;
+			if (m_bVPUseRTXVideoHDR) {
+				resId = IDF_PS_11_CONVERT_PQ_TO_SDR;
+			} else if (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_2084) {
+				resId = m_D3D11VP.IsPqSupported() ? IDF_PS_11_CONVERT_PQ_TO_SDR : IDF_PS_11_FIXCONVERT_PQ_TO_SDR;
+			} else {
+				resId = IDF_PS_11_FIXCONVERT_HLG_TO_SDR;
+			}
 			EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSCorrection, resId));
 			SetShaderLuminanceParams();
 		} else {
 			m_bHdrPassthrough = false;
 			m_bHdrLocalToneMapping = false;
+			m_bConvertToSdr = true;
 			UpdateConvertColorShader();
 		}
 	}
@@ -4841,6 +4937,7 @@ HRESULT CDX11VideoProcessor::GetCurentImage(long *pDIBImage)
 		if (m_D3D11VP.IsReady()) {
 			m_pCorrectionConstants.Release();
 			m_pPSCorrection.Release();
+			m_fLastSdrPeak = -1.0f;
 
 			if (m_srcExFmt.VideoTransferFunction == MFVideoTransFunc_HLG) {
 				EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pPSCorrection, IDF_PS_11_CONVERT_HLG_TO_PQ));
@@ -4848,6 +4945,7 @@ HRESULT CDX11VideoProcessor::GetCurentImage(long *pDIBImage)
 		} else {
 			m_bHdrPassthrough = bSavedHdrPassthrough;
 			m_bHdrLocalToneMapping = bSavedHdrLocalToneMapping;
+			m_bConvertToSdr = bSavedConvertToSdr;
 			UpdateConvertColorShader();
 		}
 
@@ -5184,6 +5282,9 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	}
 	if (config.bAutoProfile != m_bAutoProfile) {
 		m_bAutoProfile = config.bAutoProfile;
+		if (m_bAutoProfile) {
+			m_GpuGovernor.Reset();
+		}
 		UpdateAutoProfile();
 		changeVP = true;
 		changeConvertShader = true;
@@ -5419,12 +5520,32 @@ void CDX11VideoProcessor::Flush()
 
 	m_rtStart = 0;
 	ResetFadeDetection();
+	ResetHdrMeasureState();
 
 	m_DoviExtensionMetadata = {};
 	m_lastDoViDynamicConstantsBuffer = {};
 #ifndef NDEBUG
 	UpdateStatsStatic();
 #endif
+}
+
+void CDX11VideoProcessor::ResetMetadata(bool resetDovi)
+{
+	m_hdr10 = {};
+	m_lastHdr10 = {};
+	if (resetDovi) {
+		m_Dovi = {};
+	}
+	m_DoviExtensionMetadata = {};
+	m_DoviMaxMasteringLuminance = 0;
+	m_DoviMinMasteringLuminance = 0;
+	m_DoviMaxContentLightLevel = 0;
+	m_DoviMaxFrameAverageLightLevel = 0;
+	m_lastHDRParamsConstantBuffer = {};
+	m_lastDoViDynamicConstantsBuffer = {};
+	m_fLastSdrPeak = -1.0f;
+	m_GpuGovernor.Reset();
+	ResetHdrMeasureState();
 }
 
 void CDX11VideoProcessor::ClearPreScaleShaders()
@@ -5749,7 +5870,7 @@ HRESULT CDX11VideoProcessor::DrawStats(ID3D11Texture2D* pRenderTarget)
 		str += std::format(L"\nScaling       : {}x{} -> {}x{}", m_srcRectWidth, m_srcRectHeight, dstW, dstH);
 	}
 	if (m_srcRectWidth != dstW || m_srcRectHeight != dstH) {
-		if (m_D3D11VP.IsReady() && m_bVPScaling && !m_bVPScalingUseShaders) {
+		if (m_D3D11VP.IsReady() && EffectiveVPScaling() && !m_bVPScalingUseShaders) {
 			str.append(L" D3D11");
 			if (m_bVPUseSuperRes && m_srcRectWidth < dstW && m_srcRectHeight < dstH) {
 				str.append(L" SuperResolution*");
@@ -5810,6 +5931,9 @@ HRESULT CDX11VideoProcessor::DrawStats(ID3D11Texture2D* pRenderTarget)
 			? std::clamp(m_fHdrSmoothedPeakNits, static_cast<float>(m_iSDRDisplayNits) + 1.0f, 10000.0f)
 			: std::min(m_fHdrSmoothedPeakNits, 10000.0f);
 		str += std::format(L"\nHDR measured  : frame peak {:.0f}, used {:.0f} nits", m_fHdrMeasuredPeakNits, usedNits);
+	}
+	else if (m_bSdrMeasurePeak && m_bConvertToSdr && SourceIsHDR10orHLG() && !IsHdrPassthroughActive() && !m_bSdrMeasureActive) {
+		str.append(L"\nHDR measured  : metadata fallback (shader VP)");
 	}
 	str.append(m_strStatsPresent);
 

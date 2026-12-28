@@ -33,7 +33,9 @@ float4 main(float2 tex : TEXCOORD0, float2 vpos : VPOS) : COLOR
     const float meanPQ = m.y;
 
     float4 prev = tex2D(sPrev, float2(0.25f, 0.5f));
-    const bool first = prev.x <= 0.0f;
+    const bool first = !(prev.x > 0.0f && prev.x <= 1.0f)
+        || !(prev.y >= 0.0f && prev.y <= 1.0f)
+        || !(prev.z >= 0.0f && prev.z <= 1.0f);
 
     // smoothing per frame: a for the release, k for the window
     const float safeFrameTime = max(frameTime, 0.0f);

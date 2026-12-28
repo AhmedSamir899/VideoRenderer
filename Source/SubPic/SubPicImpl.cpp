@@ -207,10 +207,10 @@ STDMETHODIMP CSubPicImpl::SetSize(SIZE size, RECT vidrect)
 	}
 
 	if (m_size.cx != size.cx || m_size.cy != size.cy) {
-		m_vidrect.top    = MulDiv(m_vidrect.top,    m_size.cx, size.cx);
-		m_vidrect.bottom = MulDiv(m_vidrect.bottom, m_size.cx, size.cx);
-		m_vidrect.left   = MulDiv(m_vidrect.left,   m_size.cy, size.cy);
-		m_vidrect.right  = MulDiv(m_vidrect.right,  m_size.cy, size.cy);
+		m_vidrect.top    = MulDiv(m_vidrect.top,    m_size.cy, size.cy);
+		m_vidrect.bottom = MulDiv(m_vidrect.bottom, m_size.cy, size.cy);
+		m_vidrect.left   = MulDiv(m_vidrect.left,   m_size.cx, size.cx);
+		m_vidrect.right  = MulDiv(m_vidrect.right,  m_size.cx, size.cx);
 	}
 	m_virtualTextureSize = m_size;
 
@@ -293,7 +293,7 @@ STDMETHODIMP CSubPicAllocatorImpl::GetStatic(ISubPic** ppSubPic)
 		CAutoLock cAutoLock(&m_staticLock);
 
 		CSize size(0, 0);
-		if (m_pStatic && (FAILED(m_pStatic->GetSize(&size)) || size.cx != m_cursize.cx) || (size.cy != m_cursize.cy)) {
+		if (m_pStatic && (FAILED(m_pStatic->GetSize(&size)) || size.cx != m_cursize.cx || size.cy != m_cursize.cy)) {
 			m_pStatic.Release();
 		}
 

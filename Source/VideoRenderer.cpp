@@ -562,6 +562,8 @@ HRESULT CMpcVideoRenderer::SetMediaType(const CMediaType *pmt)
 		}
 	}
 
+	m_VideoProcessor->ResetMetadata(mt != m_inputMT);
+
 	if (mt != m_inputMT && !m_VideoProcessor->InitMediaType(&mt)) {
 		return VFW_E_UNSUPPORTED_VIDEO;
 	}
@@ -1552,6 +1554,8 @@ STDMETHODIMP CMpcVideoRenderer::Flt_GetInt64(LPCSTR field, __int64 *value)
 
 STDMETHODIMP CMpcVideoRenderer::Flt_GetBin(LPCSTR field, LPVOID* value, unsigned* size)
 {
+	CheckPointer(value, E_POINTER);
+	CheckPointer(size, E_POINTER);
 	if (!strcmp(field, "displayedImage")) {
 		if (m_State != State_Running) {
 			Redraw();
@@ -1661,6 +1665,7 @@ STDMETHODIMP CMpcVideoRenderer::Flt_SetInt(LPCSTR field, int value)
 
 STDMETHODIMP CMpcVideoRenderer::Flt_SetBin(LPCSTR field, LPVOID value, int size)
 {
+	CheckPointer(value, E_POINTER);
 	if (size > 0) {
 		auto ReadShaderData = [&](std::wstring& shaderName, std::string& shaderCode) {
 			BYTE* p = (BYTE*)value;
@@ -1668,12 +1673,12 @@ STDMETHODIMP CMpcVideoRenderer::Flt_SetBin(LPCSTR field, LPVOID value, int size)
 			uint32_t chunkcode;
 			int32_t chunksize;
 
-			while (p + 8 < end) {
+			while (end - p > 8) {
 				memcpy(&chunkcode, p, 4);
 				p += 4;
 				memcpy(&chunksize, p, 4);
 				p += 4;
-				if (chunksize <= 0 || p + chunksize > end) {
+				if (chunksize <= 0 || chunksize > end - p) {
 					break;
 				}
 
