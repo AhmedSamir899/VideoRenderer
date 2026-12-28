@@ -69,6 +69,7 @@ namespace AutoProfile {
 		bool  iccHasMhc2Conflict  = false;
 		bool  hasLuminanceRange   = false; // true when minLuminanceNits/maxLuminanceNits came from DXGI_OUTPUT_DESC1
 		bool  hasGamutMapMatrix   = false; // true only when a real source->disp.primaries 3x3 matrix is wired
+		bool  preferBt1886        = false; // opt-in for dark-room mastering; false keeps desktop gamma 2.2
 		int   bitsPerColor        = 8;
 		float minLuminanceNits    = 0.1f;
 		float maxLuminanceNits    = 300.0f;
@@ -88,6 +89,7 @@ namespace AutoProfile {
 		bool supportsD3D11VP = true;
 		bool supportsSM5     = true;
 		int  qualityTier     = 2; // 0 = low, 1 = balanced, 2 = reference
+		bool onBattery       = false;
 	};
 
 	struct ResolvedPipeline_t {
@@ -101,6 +103,7 @@ namespace AutoProfile {
 		bool          useLinearDownscale = false;
 		bool          useSigmoidalUp     = false;
 		bool          useAntiRinging     = false;
+		bool          powerSaving        = false;
 		float         effectiveMaxNits   = 1000.0f;
 		float         effectiveSdrWhite  = 80.0f; // reserved for future SDR-in-HDR / OSD luminance scaling
 	};
@@ -113,7 +116,7 @@ namespace AutoProfile {
 	// Safe EDID peak luminance fallback when HDR is active and EDID reports bogus values.
 	inline float SanitizeHdrMaxNits(float reportedMaxNits, float fallbackNits = 1000.0f)
 	{
-		if (reportedMaxNits <= 80.0f || reportedMaxNits > 10000.0f || !std::isfinite(reportedMaxNits)) {
+		if (!std::isfinite(reportedMaxNits) || reportedMaxNits < 200.0f || reportedMaxNits >= 9999.0f) {
 			return fallbackNits;
 		}
 		return reportedMaxNits;
@@ -156,11 +159,12 @@ namespace AutoProfile {
 			out.effectiveMaxNits = SanitizeFiniteClamp(disp.maxLuminanceNits, 300.0f, 80.0f, 1000.0f);
 		}
 
-		// Target gamma: BT.1886 for OLED / very low black floor (including true 0.0 nits when known).
+		// Target gamma: standard desktop gamma 2.2 by default to avoid shadow crush on OLED/SDR monitors.
+		// BT.1886 (2.4) is used only when explicitly opted in (preferBt1886) for dark-room viewing.
 		const bool isLowBlackFloor = disp.hasLuminanceRange
 			? (disp.minLuminanceNits >= 0.0f && disp.minLuminanceNits < 0.05f)
 			: (disp.minLuminanceNits > 0.0f && disp.minLuminanceNits < 0.05f);
-		out.targetGamma = isLowBlackFloor
+		out.targetGamma = (disp.preferBt1886 && isLowBlackFloor)
 			? TargetGamma::Bt1886
 			: TargetGamma::Gamma22;
 
@@ -180,9 +184,11 @@ namespace AutoProfile {
 		// Preserve D3D11VP whenever HDR stays PQ/HLG encoded; otherwise allow shader VP.
 		out.useD3D11VP = gpu.supportsD3D11VP && hdrEncodedOut;
 
-		// High precision & scaling-space features only on non-HDR-encoded paths and tier >= 1.
-		// Keep 8-bit SDR 1:1 bypass at 8-bit unless ICC/Oklab color management requires float.
-		const bool canUseHighQuality = !hdrEncodedOut && gpu.qualityTier >= 1;
+		// High precision & scaling-space features only on non-HDR-encoded paths, AC power, and tier >= 1.
+		// Keep 8-bit SDR 1:1 bypass at 8-bit unless a display LUT requires float.
+		const int effectiveTier = gpu.onBattery ? 0 : gpu.qualityTier;
+		out.powerSaving = gpu.onBattery;
+		const bool canUseHighQuality = !hdrEncodedOut && effectiveTier >= 1;
 		const bool needsDisplayLut = !disp.hdrEnabled && !disp.acmEnabled
 			&& (out.useIccLut || out.useOklabGamut
 				|| out.colorMgmt == ColorMgmtMode::WideGamutOklab
@@ -191,7 +197,7 @@ namespace AutoProfile {
 			&& !isHdrContent && content.bitDepth <= 8 && disp.bitsPerColor <= 8
 			&& !needsDisplayLut;
 		out.useHighPrecision   = !isSdr8BitBypass && (canUseHighQuality || isHdrContent || content.bitDepth > 8 || disp.bitsPerColor >= 10);
-		out.useAntiRinging     = (out.scaleMode != AutoScaleMode::Bypass) && gpu.qualityTier >= 1;
+		out.useAntiRinging     = (out.scaleMode != AutoScaleMode::Bypass) && effectiveTier >= 1;
 		out.useLinearDownscale = canUseHighQuality && (out.scaleMode == AutoScaleMode::Downscale);
 		out.useSigmoidalUp     = canUseHighQuality && (out.scaleMode == AutoScaleMode::Upscale);
 

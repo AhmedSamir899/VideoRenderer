@@ -86,6 +86,7 @@
 #define OPT_SdrPeakWindowMs                L"SdrPeakWindowMs"
 #define OPT_SdrPeakFloorNits               L"SdrPeakFloorNits"
 #define OPT_SdrPeakSceneCuts               L"SdrPeakSceneCuts"
+#define OPT_AutoProfileBt1886              L"AutoProfileBt1886"
 
 static std::atomic_int g_nInstance = 0;
 static const wchar_t g_szClassName[] = L"VRWindow";
@@ -270,6 +271,9 @@ CMpcVideoRenderer::CMpcVideoRenderer(LPUNKNOWN pUnk, HRESULT* phr)
 		}
 		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_AutoProfile, dw)) {
 			m_Sets.bAutoProfile = !!discard<int>(dw, 0, 0, 1);
+		}
+		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_AutoProfileBt1886, dw)) {
+			m_Sets.bAutoProfileBt1886 = !!discard<int>(dw, 0, 0, 1);
 		}
 		if (ERROR_SUCCESS == key.QueryDWORDValue(OPT_FilmGrainStrength, dw)) {
 			m_Sets.fFilmGrainStrength = discard<int>(dw, 0, 0, 50) * 0.001f;

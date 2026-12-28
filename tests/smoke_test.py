@@ -59,6 +59,14 @@ def run_static_checks() -> list[str]:
     dx11_cpp = read("Source/DX11VideoProcessor.cpp")
     dx9_cpp = read("Source/DX9VideoProcessor.cpp")
     check("EffectiveVPScaling()" in dx11_h and "EffectiveVPScaling()" in dx11_cpp, "Auto Profile EffectiveVPScaling() wired", failures)
+    check("ShouldUseVPSuperRes()" in dx11_h, "Auto Profile preserves NVIDIA/Intel Super Resolution", failures)
+    check("preferBt1886" in read("Source/AutoProfile.h"), "Auto Profile defaults to Gamma22 (BT.1886 opt-in)", failures)
+    check("BuildFromIccEx(" in read("Source/DisplayLut.h") and "BuildFromIccEx(" in dx11_cpp, "ICC identity/sanity check wired", failures)
+    check("onBattery" in read("Source/AutoProfile.h") and "GetSystemPowerStatus" in dx11_cpp, "Auto Profile battery mode wired", failures)
+    check("AutoProfileBt1886" in read("Source/VideoRenderer.cpp"), "Registry AutoProfileBt1886 wired", failures)
+    check("m_pPSCorrection != nullptr" in dx11_h, "DX11 GetScaleSpace skips SDR curve before m_pPSCorrection", failures)
+    check("m_pPSCorrection != nullptr" in read("Source/DX9VideoProcessor.h"), "DX9 GetScaleSpace skips SDR curve before m_pPSCorrection", failures)
+    check("acmBlocksSuperRes" in dx11_cpp, "DX11 Super Resolution ACM P010/P016 rule unified", failures)
     check("IsHdrEncodedOutput() || m_bVPUseRTXVideoHDR" in dx11_cpp, "IsDebandActive() allows SDR on HDR displays", failures)
     check("ResetHdrMeasureState()" in dx11_cpp and "ResetHdrMeasureState()" in dx9_cpp, "ResetHdrMeasureState() in DX11 and DX9", failures)
     check("ResetMetadata(" in read("Source/VideoRenderer.cpp"), "SetMediaType() calls ResetMetadata()", failures)
@@ -92,7 +100,7 @@ def run_unit_tests() -> list[str]:
             if not exe:
                 continue
             if compiler == "cl":
-                cmd = [exe, "/nologo", "/std:c++20", "/EHsc", "/O2", "/W3", f"/I{inc}", str(src), f"/Fe:{out_bin}"]
+                cmd = [exe, "/nologo", "/std:c++20", "/EHsc", "/O2", "/W3", "/DNOMINMAX", f"/I{inc}", str(src), f"/Fe:{out_bin}"]
             else:
                 cmd = [exe, "-std=c++20", "-O2", "-Wall", "-Wextra", f"-I{inc}", str(src), "-o", str(out_bin)]
             print(f"  Compiling with {compiler}...")

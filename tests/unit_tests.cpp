@@ -54,7 +54,7 @@ static void TestAutoProfile()
         CHECK(!r.useD3D11VP);
     }
 
-    // 2. SDR 8-bit 1:1 on OLED (0-nit black) enables BT.1886 and 16F high precision
+    // 2a. SDR 8-bit 1:1 on OLED defaults to Gamma22 (no shadow crush) and stays lightweight
     {
         DisplayProfile_t d;
         d.hasLuminanceRange = true;
@@ -64,8 +64,38 @@ static void TestAutoProfile()
         c.scaleRatio = 1.0f;
         GpuProfile_t g;
         auto r = ResolveAutoProfile(d, c, g);
+        CHECK(r.targetGamma == TargetGamma::Gamma22);
+        CHECK(!r.useHighPrecision);
+    }
+
+    // 2b. Opt-in preferBt1886 enables BT.1886 and 16F high precision on OLED
+    {
+        DisplayProfile_t d;
+        d.hasLuminanceRange = true;
+        d.preferBt1886 = true;
+        d.minLuminanceNits = 0.0f;
+        d.maxLuminanceNits = 400.0f;
+        ContentProfile_t c;
+        c.scaleRatio = 1.0f;
+        GpuProfile_t g;
+        auto r = ResolveAutoProfile(d, c, g);
         CHECK(r.targetGamma == TargetGamma::Bt1886);
         CHECK(r.useHighPrecision);
+    }
+
+    // 2c. Battery mode disables heavy scaling-space passes and HDR EDID rejects placeholders
+    {
+        DisplayProfile_t d;
+        ContentProfile_t c;
+        c.scaleRatio = 2.0f;
+        GpuProfile_t g;
+        g.onBattery = true;
+        auto r = ResolveAutoProfile(d, c, g);
+        CHECK(r.powerSaving);
+        CHECK(!r.useSigmoidalUp && !r.useLinearDownscale && !r.useAntiRinging && !r.useHighPrecision);
+        CHECK_NEAR(SanitizeHdrMaxNits(100.0f), 1000.0f, 1e-4);
+        CHECK_NEAR(SanitizeHdrMaxNits(10000.0f), 1000.0f, 1e-4);
+        CHECK_NEAR(SanitizeHdrMaxNits(600.0f), 600.0f, 1e-4);
     }
 
     // 3. Generic SDR monitor reporting Max=0, Min=0 (hasLuminanceRange=false) stays Gamma22

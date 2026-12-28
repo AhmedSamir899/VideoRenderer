@@ -435,11 +435,41 @@ private:
 			|| m_Dovi.bValid
 			|| (tf == MFVideoTransFunc_HLG && (passthrough || m_srcExFmt.VideoPrimaries != MFVideoPrimaries_BT2020)));
 	}
+	bool ShouldUseVPSuperRes() const {
+		if (!m_bVPScaling || m_iVPSuperRes == SUPERRES_Disable || !m_D3D11VP.IsVideoDeviceOk()) {
+			return false;
+		}
+		if (m_VendorId != PCIV_NVIDIA && m_VendorId != PCIV_INTEL) {
+			return false;
+		}
+		if (m_ResolvedProfile.scaleMode != AutoProfile::AutoScaleMode::Upscale) {
+			return false;
+		}
+		if (m_bACMEnabled && !m_bVPUseRTXVideoHDR && m_iProfileBitDepth > 8) {
+			return false;
+		}
+		const UINT srcW = m_srcRectWidth ? m_srcRectWidth : m_srcWidth;
+		const UINT srcH = m_srcRectHeight ? m_srcRectHeight : m_srcHeight;
+		if (!srcW || !srcH) {
+			return false;
+		}
+		const UINT maxSide = std::max(srcW, srcH);
+		const UINT minSide = std::min(srcW, srcH);
+		switch (m_iVPSuperRes) {
+		case SUPERRES_SD:    return maxSide <= 1024u && minSide <= 576u;
+		case SUPERRES_720p:  return maxSide <= 1280u && minSide <= 720u;
+		case SUPERRES_1080p: return maxSide <= 2048u && minSide <= 1088u;
+		case SUPERRES_1440p: return maxSide <= 2560u && minSide <= 1440u;
+		default:             return false;
+		}
+	}
 	bool EffectiveVPScaling() const {
 		if (!m_bVPScaling) {
 			return false;
 		}
 		if (m_bAutoProfile && !m_ResolvedProfile.useD3D11VP && !m_bVPUseRTXVideoHDR
+				&& !m_ResolvedProfile.powerSaving
+				&& !ShouldUseVPSuperRes()
 				&& m_ResolvedProfile.scaleMode != AutoProfile::AutoScaleMode::Bypass) {
 			return false; // let shader scaler run so auto linear/sigmoidal/anti-ringing apply
 		}
@@ -463,7 +493,14 @@ private:
 	}
 	bool NeedsHighPrecisionInternalTex() const {
 		if (m_bAutoProfile) {
-			return m_ResolvedProfile.useHighPrecision || NeedsShaderVPForFeatures()
+			const bool needsDisplayLut = IsLut3DAllowed()
+				&& (m_ResolvedProfile.useIccLut
+					|| m_ResolvedProfile.colorMgmt == AutoProfile::ColorMgmtMode::WideGamutOklab
+					|| m_ResolvedProfile.targetGamma == AutoProfile::TargetGamma::Bt1886);
+			const bool useShaderScale = !EffectiveVPScaling();
+			const bool scaleHighPrec = useShaderScale
+				&& (m_ResolvedProfile.useHighPrecision || m_bLinearDownscale || m_bSigmoidalUpscale);
+			return scaleHighPrec || needsDisplayLut || NeedsShaderVPForFeatures()
 				|| (m_bConvertToSdr && !IsHdrPassthroughActive() && SourceIsHDR10orHLG());
 		}
 		return NeedsShaderVPForFeatures()
@@ -504,7 +541,8 @@ private:
 			|| (AllowSdrPostFx() && (m_fFilmGrainStrength > 0.0f || m_fCasSharpness > 0.0f));
 	}
 	float GetScaleSpace(bool isDownscale) const {
-		if (m_bAbBypass || IsHdrEncodedOutput() || m_InternalTexFmt != DXGI_FORMAT_R16G16B16A16_FLOAT) {
+		// When m_pPSCorrection is active (D3D11VP path), ResizeShaderPass runs before PQ/HLG->SDR or BT.2020 fix.
+		if (m_bAbBypass || IsHdrEncodedOutput() || m_pPSCorrection != nullptr || m_InternalTexFmt != DXGI_FORMAT_R16G16B16A16_FLOAT) {
 			return 0.0f;
 		}
 		if (isDownscale && EffectiveLinearDownscale()) {

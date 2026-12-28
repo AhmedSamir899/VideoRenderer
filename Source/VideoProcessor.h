@@ -104,6 +104,7 @@ protected:
 	bool m_bSigmoidalUpscale               = false;
 	bool m_bShaderVPWanted = false; // whether the last InitMediaType() asked for the shader video processor
 	bool m_bAutoProfile                    = false;
+	bool m_bAutoProfileBt1886              = false;
 	float m_fFilmGrainStrength             = 0.0f;
 	float m_fAbSplitX                      = 0.0f;
 	float m_fCasSharpness                  = 0.0f;

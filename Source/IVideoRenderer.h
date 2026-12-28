@@ -179,6 +179,7 @@ struct Settings_t {
 	bool bLinearDownscale;
 	bool bSigmoidalUpscale;
 	bool bAutoProfile;
+	bool bAutoProfileBt1886; // registry only: opt into BT.1886 (gamma 2.4) for dark-room OLED viewing
 	float fFilmGrainStrength;
 	float fAbSplitX;
 	float fCasSharpness;
@@ -247,7 +248,8 @@ struct Settings_t {
 		bAntiRinging                    = false;
 		bLinearDownscale                = false;
 		bSigmoidalUpscale               = false;
-		bAutoProfile                    = false; // opt-in so existing manual overrides stay untouched
+		bAutoProfile                    = IsWindows8OrGreater();
+		bAutoProfileBt1886              = false;
 		fFilmGrainStrength              = 0.0f;
 		fAbSplitX                       = 0.0f;
 		fCasSharpness                   = 0.0f;

@@ -175,7 +175,8 @@ private:
 		return m_bLinearDownscale || m_bSigmoidalUpscale;
 	}
 	float GetScaleSpace(bool isDownscale) const {
-		if (IsHdrEncodedOutput() || m_InternalTexFmt != D3DFMT_A16B16G16R16F) {
+		// When m_pPSCorrection is active (DXVA2VP path), ResizeShaderPass runs before PQ/HLG->SDR or BT.2020 fix.
+		if (IsHdrEncodedOutput() || m_pPSCorrection != nullptr || m_InternalTexFmt != D3DFMT_A16B16G16R16F) {
 			return 0.0f;
 		}
 		if (isDownscale && m_bLinearDownscale) {

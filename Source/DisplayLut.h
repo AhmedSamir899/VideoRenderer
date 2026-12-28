@@ -137,13 +137,21 @@ namespace DisplayLut
 	}
 
 #ifdef _WIN32
+	enum class IccResult {
+		Failed,
+		Identity,
+		Built,
+	};
+
 	// Uses the Windows color engine: BT.709 (through sRGB) to the display profile.
-	inline bool BuildFromIcc(const std::wstring& path, const float gamma, std::vector<float>& rgba, const double blackRatio = 0.0)
+	// Returns Identity if the profile is a no-op relative to sRGB (< 1 LSB at 8-bit) and
+	// Failed if the profile fails to load or fails endpoint/monotonicity sanity checks.
+	inline IccResult BuildFromIccEx(const std::wstring& path, const float gamma, std::vector<float>& rgba, const double blackRatio = 0.0)
 	{
 		wchar_t srgb[MAX_PATH] = {};
 		DWORD srgbSize = sizeof(srgb);
 		if (path.empty() || !GetStandardColorSpaceProfileW(nullptr, LCS_sRGB, srgb, &srgbSize)) {
-			return false;
+			return IccResult::Failed;
 		}
 		auto open = [](const wchar_t* file) {
 			PROFILE profile = { PROFILE_FILENAME, const_cast<wchar_t*>(file),
@@ -151,7 +159,7 @@ namespace DisplayLut
 			return OpenColorProfileW(&profile, PROFILE_READ, FILE_SHARE_READ, OPEN_EXISTING);
 		};
 		HPROFILE profiles[2] = { open(srgb), open(path.c_str()) };
-		bool ok = false;
+		IccResult result = IccResult::Failed;
 		if (profiles[0] && profiles[1]) {
 			DWORD intents[2] = { INTENT_RELATIVE_COLORIMETRIC, INTENT_RELATIVE_COLORIMETRIC };
 			HTRANSFORM transform = CreateMultiProfileTransform(profiles, 2, intents, 2, BEST_MODE, INDEX_DONT_CARE);
@@ -181,7 +189,36 @@ namespace DisplayLut
 						rgba[i * 4 + 2] = out[i].rgb.blue  / 65535.0f;
 						rgba[i * 4 + 3] = 1.0f;
 					}
-					ok = true;
+					auto lum = [](const float* p) { return 0.2126f * p[0] + 0.7152f * p[1] + 0.0722f * p[2]; };
+					const size_t lastIdx = (out.size() - 1) * 4;
+					const size_t midIdx = (size_t(SIZE / 2) * SIZE * SIZE + size_t(SIZE / 2) * SIZE + (SIZE / 2)) * 4;
+					const float lBlack = lum(&rgba[0]);
+					const float lMid   = lum(&rgba[midIdx]);
+					const float lWhite = lum(&rgba[lastIdx]);
+					if (!std::isfinite(lBlack) || !std::isfinite(lMid) || !std::isfinite(lWhite)
+							|| lBlack > 0.12f || lWhite < 0.80f || !(lMid > lBlack && lMid < lWhite)) {
+						rgba.clear();
+						result = IccResult::Failed;
+					} else {
+						float maxDiff = 0.0f;
+						const float inv = 1.0f / static_cast<float>(SIZE - 1);
+						size_t k = 0;
+						for (unsigned b = 0; b < SIZE; b++) {
+							for (unsigned g = 0; g < SIZE; g++) {
+								for (unsigned r = 0; r < SIZE; r++, k += 4) {
+									maxDiff = std::max(maxDiff, std::fabs(rgba[k + 0] - r * inv));
+									maxDiff = std::max(maxDiff, std::fabs(rgba[k + 1] - g * inv));
+									maxDiff = std::max(maxDiff, std::fabs(rgba[k + 2] - b * inv));
+								}
+							}
+						}
+						if (maxDiff < 0.004f) {
+							rgba.clear();
+							result = IccResult::Identity;
+						} else {
+							result = IccResult::Built;
+						}
+					}
 				}
 				DeleteColorTransform(transform);
 			}
@@ -191,7 +228,12 @@ namespace DisplayLut
 				CloseColorProfile(profile);
 			}
 		}
-		return ok;
+		return result;
+	}
+
+	inline bool BuildFromIcc(const std::wstring& path, const float gamma, std::vector<float>& rgba, const double blackRatio = 0.0)
+	{
+		return BuildFromIccEx(path, gamma, rgba, blackRatio) == IccResult::Built;
 	}
 #endif
 }

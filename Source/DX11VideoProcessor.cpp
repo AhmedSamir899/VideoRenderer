@@ -446,6 +446,7 @@ CDX11VideoProcessor::CDX11VideoProcessor(CMpcVideoRenderer* pFilter, const Setti
 	m_bLinearDownscale     = config.bLinearDownscale;
 	m_bSigmoidalUpscale    = config.bSigmoidalUpscale;
 	m_bAutoProfile         = config.bAutoProfile;
+	m_bAutoProfileBt1886   = config.bAutoProfileBt1886;
 	m_fFilmGrainStrength   = config.fFilmGrainStrength;
 	m_fAbSplitX            = config.fAbSplitX;
 	m_fCasSharpness        = config.fCasSharpness;
@@ -2551,7 +2552,9 @@ HRESULT CDX11VideoProcessor::InitializeD3D11VP(const FmtConvParams_t& params, co
 	m_bVPUseRTXVideoHDR = (m_D3D11VP.SetRTXVideoHDR(rtxHDR) == S_OK);
 
 	int superRes = SUPERRES_Disable;
-	if (m_bVPScaling && !(m_bACMEnabled && !m_bVPUseRTXVideoHDR && params.CDepth == 8 && m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM)) {
+	const bool acmBlocksSuperRes = m_bACMEnabled && !m_bVPUseRTXVideoHDR
+		&& (params.CDepth > 8 || m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM);
+	if (EffectiveVPScaling() && !acmBlocksSuperRes) {
 		superRes = m_iVPSuperRes;
 	}
 
@@ -3609,13 +3612,19 @@ void CDX11VideoProcessor::UpdateDisplayLut()
 
 	std::vector<float> data;
 	const bool fallbackMapGamut = mapGamut || (useIcc && AutoProfile::IsWideGamutPrimaries(p));
-	if (useIcc && DisplayLut::BuildFromIcc(m_sDisplayIccPath, gamma, data, blackRatio)) {
-		m_strDisplayLut = gamma != 2.2f ? L"ICC profile, BT.1886" : L"ICC profile";
+	DisplayLut::IccResult iccRes = DisplayLut::IccResult::Failed;
+	if (useIcc) {
+		iccRes = DisplayLut::BuildFromIccEx(m_sDisplayIccPath, gamma, data, blackRatio);
+		if (iccRes == DisplayLut::IccResult::Built) {
+			m_strDisplayLut = gamma != 2.2f ? L"ICC profile, BT.1886" : L"ICC profile";
+		}
 	}
-	else if ((fallbackMapGamut || gamma != 2.2f) && DisplayLut::BuildFromPrimaries(p, fallbackMapGamut, gamma, data, blackRatio)) {
+	if (iccRes == DisplayLut::IccResult::Failed
+			&& (fallbackMapGamut || gamma != 2.2f)
+			&& DisplayLut::BuildFromPrimaries(p, fallbackMapGamut, gamma, data, blackRatio)) {
 		m_strDisplayLut = !fallbackMapGamut ? L"BT.1886" : gamma != 2.2f ? L"display gamut, BT.1886" : L"display gamut";
 	}
-	else {
+	else if (iccRes != DisplayLut::IccResult::Built) {
 		return;
 	}
 
@@ -3744,6 +3753,7 @@ HRESULT CDX11VideoProcessor::LoadLut3DFile(const std::wstring& path)
 
 void CDX11VideoProcessor::UpdateAutoProfile()
 {
+	m_DisplayProfile.preferBt1886 = m_bAutoProfileBt1886;
 	AutoProfile::ContentProfile_t content = {};
 	if (m_Dovi.bValid) {
 		content.type = AutoProfile::ContentType::DoVi;
@@ -3764,10 +3774,13 @@ void CDX11VideoProcessor::UpdateAutoProfile()
 		content.scaleRatio = (sx > 0.0f && sy > 0.0f && std::fabs(std::log(sy)) > std::fabs(std::log(sx))) ? sy : sx;
 	}
 
+	SYSTEM_POWER_STATUS sps = {};
+	const bool onBattery = GetSystemPowerStatus(&sps) && sps.ACLineStatus == 0;
 	AutoProfile::GpuProfile_t gpu = {};
 	gpu.supportsD3D11VP = m_D3D11VP.IsVideoDeviceOk();
 	gpu.supportsSM5 = HdrMeasureSupported();
 	gpu.qualityTier = m_GpuGovernor.Tier();
+	gpu.onBattery = onBattery;
 
 	m_ResolvedProfile = AutoProfile::ResolveAutoProfile(m_DisplayProfile, content, gpu);
 }
@@ -4509,8 +4522,8 @@ HRESULT CDX11VideoProcessor::DebandPass(Tex2D_t*& pInputTexture, const CRect& sr
 	};
 	const Preset& preset = presets[std::clamp(strength, 1, 3)];
 
-	// noise amplitude: about one code value of the intermediate texture
-	float grain = 0.5f / 255; // 16-bit float: the final pass dithers to the output depth
+	// noise amplitude: match the output depth when using 16-bit float intermediate textures
+	float grain = (m_SwapChainFmt == DXGI_FORMAT_R10G10B10A2_UNORM) ? (0.5f / 1023) : (0.5f / 255);
 	if (m_InternalTexFmt == DXGI_FORMAT_B8G8R8A8_UNORM || m_InternalTexFmt == DXGI_FORMAT_R8G8B8A8_UNORM) {
 		grain = 1.0f / 255;
 	}
@@ -5280,6 +5293,7 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 			changeTextures = true;
 		}
 	}
+	m_bAutoProfileBt1886 = config.bAutoProfileBt1886;
 	if (config.bAutoProfile != m_bAutoProfile) {
 		m_bAutoProfile = config.bAutoProfile;
 		if (m_bAutoProfile) {
@@ -5482,7 +5496,15 @@ void CDX11VideoProcessor::Configure(const Settings_t& config)
 	}
 
 	if (changeSuperRes) {
-		auto superRes = (m_bVPScaling && (m_srcParams.CDepth == 8 || !m_bACMEnabled)) ? m_iVPSuperRes : SUPERRES_Disable;
+		if (m_bAutoProfile) {
+			UpdateAutoProfile();
+			UpdateTexParams(m_srcParams.CDepth);
+			UpdateTexures();
+			UpdatePostScaleTexures();
+		}
+		const bool acmBlocksSuperRes = m_bACMEnabled && !m_bVPUseRTXVideoHDR
+			&& (m_srcParams.CDepth > 8 || m_InternalTexFmt != DXGI_FORMAT_B8G8R8A8_UNORM);
+		auto superRes = (EffectiveVPScaling() && !acmBlocksSuperRes) ? m_iVPSuperRes : SUPERRES_Disable;
 		m_bVPUseSuperRes = (m_D3D11VP.SetSuperRes(superRes) == S_OK);
 	}
 
@@ -5922,7 +5944,10 @@ HRESULT CDX11VideoProcessor::DrawStats(ID3D11Texture2D* pRenderTarget)
 		}
 	}
 	if (m_bAutoProfile && m_DebandTimed) {
-		str += std::format(L"\nAuto profile  : GPU {:.2f} ms (shader pipeline), tier {}", m_DebandGpuMs, m_GpuGovernor.Tier());
+		str += std::format(L"\nAuto profile  : GPU {:.2f} ms ({}), tier {}",
+			m_DebandGpuMs,
+			m_ResolvedProfile.powerSaving ? L"battery" : (EffectiveVPScaling() ? L"D3D11 VP" : L"shader pipeline"),
+			m_GpuGovernor.Tier());
 	}
 	str.append(m_strStatsHDR);
 	if ((m_bSdrMeasureActive || m_bHdrLocalMeasureActive) && m_fHdrMeasuredPeakNits > 0.0f) {
