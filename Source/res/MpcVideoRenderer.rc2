@@ -21,6 +21,7 @@
 //
 
 IDF_DITHER_32X32_FLOAT16        FILE                    "res\\dither32x32float16.bin"
+IDF_RAVU_ZOOM_AR_R3_LUT         FILE                    "res\\ravu_zoom_ar_r3_lut.bin"
 
 IDF_HLSL_ST2084                 FILE                    "..\\Shaders\\convert\\st2084.hlsl"
 IDF_HLSL_HLG                    FILE                    "..\\Shaders\\convert\\hlg.hlsl"
@@ -107,6 +108,7 @@ IDF_PS_11_INTERP_LANCZOS3_X     FILE                    "..\\_bin\\shaders\\ps_r
 IDF_PS_11_INTERP_LANCZOS3_Y     FILE                    "..\\_bin\\shaders\\ps_resizer_lanczos3_y.cso"
 IDF_PS_11_INTERP_JINC2          FILE                    "..\\_bin\\shaders\\ps_resize_onepass_jinc2.cso"
 IDF_PS_11_INTERP_EWAJINC3       FILE                    "..\\_bin\\shaders\\ps_interpolation_ewajinc3.cso"
+IDF_PS_11_INTERP_RAVU_ZOOM_AR_R3 FILE                   "..\\_bin\\shaders\\ps_interpolation_ravu_zoom_ar_r3.cso"
 IDF_PS_11_CONVOL_BOX_X          FILE                    "..\\_bin\\shaders\\ps_downscaler_box_x.cso"
 IDF_PS_11_CONVOL_BOX_Y          FILE                    "..\\_bin\\shaders\\ps_downscaler_box_y.cso"
 IDF_PS_11_CONVOL_BILINEAR_X     FILE                    "..\\_bin\\shaders\\ps_downscaler_bilinear_x.cso"

@@ -169,6 +169,7 @@ def run_fxc_smoke() -> list[str]:
         ("ps_3_0", "Shaders/d3d9/interpolation_ewajinc3.hlsl"),
         ("ps_3_0", "Shaders/examples/resizer_onepass_jinc2.hlsl"),
         ("ps_5_0", "Shaders/d3d11/ps_hdr10_tonemap_measured.hlsl"),
+        ("ps_4_0", "Shaders/d3d11/ps_interpolation_ravu_zoom_ar_r3.hlsl"),
     ]
     failures: list[str] = []
     with tempfile.TemporaryDirectory() as tmp:

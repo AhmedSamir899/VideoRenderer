@@ -106,6 +106,7 @@ static const ScalingShaderResId s_Upscaling11ResIDs[UPSCALE_COUNT] = {
 	{IDF_PS_11_INTERP_JINC2,       IDF_PS_11_INTERP_JINC2,       L"Jinc2m"            },
 	{IDF_PS_11_INTERP_EWAJINC3,    IDF_PS_11_INTERP_EWAJINC3,    L"EWA Jinc3"         },
 	{IDF_PS_11_INTERP_EWAJINC3,    IDF_PS_11_INTERP_EWAJINC3,    L"EWA Jinc3 Sharp"   },
+	{IDF_PS_11_INTERP_RAVU_ZOOM_AR_R3, IDF_PS_11_INTERP_RAVU_ZOOM_AR_R3, L"RAVU-Zoom-AR-r3" },
 };
 
 static const ScalingShaderResId s_Downscaling11ResIDs[DOWNSCALE_COUNT] = {
@@ -401,21 +402,21 @@ HRESULT CDX11VideoProcessor::TextureResizeShader(
 	VP.MinDepth = 0.0f;
 	VP.MaxDepth = 1.0f;
 
-	const bool useEwaLut = (pPixelShader == m_pShaderUpscaleX.p)
-		&& (m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp);
-	if (useEwaLut) {
-		ID3D11ShaderResourceView* pLutSRV = (m_iUpscaling == UPSCALE_EwaJinc3Sharp) ? m_pEwaJinc3SharpLutSRV.p : m_pEwaJinc3LutSRV.p;
-		if (pLutSRV) {
-			m_pDeviceContext->PSSetShaderResources(1, 1, &pLutSRV);
-			m_pDeviceContext->PSSetSamplers(1, 1, &m_pSamplerLinearClamp.p);
+	const bool useUpscaleLuts = (pPixelShader == m_pShaderUpscaleX.p) && (m_uActiveUpscaleLutCount > 0);
+	if (useUpscaleLuts) {
+		ID3D11SamplerState* samplers[MAX_UPSCALE_LUTS] = {};
+		for (UINT i = 0; i < m_uActiveUpscaleLutCount; i++) {
+			samplers[i] = m_bActiveUpscaleLutNearest[i] ? m_pSamplerPoint.p : m_pSamplerLinearClamp.p;
 		}
+		m_pDeviceContext->PSSetShaderResources(1, m_uActiveUpscaleLutCount, m_pActiveUpscaleLutSRVs);
+		m_pDeviceContext->PSSetSamplers(1, m_uActiveUpscaleLutCount, samplers);
 	}
 
 	TextureBlt11(m_pDeviceContext, pRenderTargetView, VP, m_pVSimpleInputLayout, m_pVS_Simple, pPixelShader, Tex.pShaderResource, m_pSamplerPoint, m_pResizeShaderConstantBuffer, m_pVertexBuffer);
 
-	if (useEwaLut) {
-		ID3D11ShaderResourceView* pNullSRV = nullptr;
-		m_pDeviceContext->PSSetShaderResources(1, 1, &pNullSRV);
+	if (useUpscaleLuts) {
+		ID3D11ShaderResourceView* nullSRVs[MAX_UPSCALE_LUTS] = {};
+		m_pDeviceContext->PSSetShaderResources(1, m_uActiveUpscaleLutCount, nullSRVs);
 	}
 
 	return hr;
@@ -925,6 +926,7 @@ void CDX11VideoProcessor::ReleaseDevice()
 	m_pHalfOUtoInterlaceConstantBuffer.Release();
 	m_pFinalPassConstantBuffer.Release();
 	ReleaseEwaJinc3Luts();
+	ReleaseRavuZoomLut();
 	ReleaseLut3D();
 	m_pDisplayLutSRV.Release();
 	m_pDisplayLut.Release();
@@ -3833,10 +3835,155 @@ void CDX11VideoProcessor::SyncSuperRes()
 
 void CDX11VideoProcessor::ReleaseEwaJinc3Luts()
 {
+	if (m_uActiveUpscaleLutCount == 1 && m_pActiveUpscaleLutSRVs[0] != nullptr
+		&& (m_pActiveUpscaleLutSRVs[0] == m_pEwaJinc3LutSRV.p || m_pActiveUpscaleLutSRVs[0] == m_pEwaJinc3SharpLutSRV.p)) {
+		m_uActiveUpscaleLutCount = 0;
+		m_pActiveUpscaleLutSRVs[0] = nullptr;
+		m_bActiveUpscaleLutNearest[0] = false;
+	}
 	m_pEwaJinc3LutSRV.Release();
 	m_pEwaJinc3Lut.Release();
 	m_pEwaJinc3SharpLutSRV.Release();
 	m_pEwaJinc3SharpLut.Release();
+}
+
+void CDX11VideoProcessor::ReleaseRavuZoomLut()
+{
+	for (UINT i = 0; i < m_uActiveUpscaleLutCount; i++) {
+		if (m_pRavuZoomLutSRVs[i].p != nullptr && m_pActiveUpscaleLutSRVs[i] == m_pRavuZoomLutSRVs[i].p) {
+			m_uActiveUpscaleLutCount = 0;
+			for (UINT j = 0; j < MAX_UPSCALE_LUTS; j++) {
+				m_pActiveUpscaleLutSRVs[j] = nullptr;
+				m_bActiveUpscaleLutNearest[j] = false;
+			}
+			break;
+		}
+	}
+	for (UINT i = 0; i < MAX_UPSCALE_LUTS; i++) {
+		m_pRavuZoomLutSRVs[i].Release();
+		m_pRavuZoomLuts[i].Release();
+		m_bRavuZoomLutNearest[i] = false;
+	}
+	m_uRavuZoomLutCount = 0;
+}
+
+HRESULT CDX11VideoProcessor::EnsureRavuZoomLut()
+{
+	if (m_uRavuZoomLutCount > 0 && m_pRavuZoomLutSRVs[0]) {
+		return S_OK;
+	}
+	if (!m_pDevice) {
+		return E_POINTER;
+	}
+	ReleaseRavuZoomLut();
+
+	LPVOID data = nullptr;
+	DWORD size = 0;
+	HRESULT hr = GetDataFromResource(data, size, IDF_RAVU_ZOOM_AR_R3_LUT);
+	if (FAILED(hr) || !data) {
+		return FAILED(hr) ? hr : E_FAIL;
+	}
+
+	struct RavuLutContainerHeader {
+		uint32_t magic;
+		uint32_t count;
+	};
+	struct RavuLutEntryHeader {
+		uint32_t width;
+		uint32_t height;
+		uint32_t format;
+		uint32_t filter; // 0 = LINEAR, 1 = NEAREST
+		uint32_t dataSize;
+	};
+	static_assert(sizeof(RavuLutContainerHeader) == 8);
+	static_assert(sizeof(RavuLutEntryHeader) == 20);
+
+	if (size < sizeof(RavuLutContainerHeader)) {
+		return E_INVALIDARG;
+	}
+	const BYTE* base = static_cast<const BYTE*>(data);
+	RavuLutContainerHeader hdr = {};
+	memcpy(&hdr, base, sizeof(hdr));
+	if (hdr.magic != 0x335A5652u || hdr.count == 0 || hdr.count > MAX_UPSCALE_LUTS) {
+		return E_INVALIDARG;
+	}
+
+	uint64_t offset = sizeof(RavuLutContainerHeader);
+	for (UINT i = 0; i < hdr.count; i++) {
+		if (offset + sizeof(RavuLutEntryHeader) > size) {
+			ReleaseRavuZoomLut();
+			return E_INVALIDARG;
+		}
+		RavuLutEntryHeader entry = {};
+		memcpy(&entry, base + offset, sizeof(entry));
+		offset += sizeof(RavuLutEntryHeader);
+
+		if (entry.width == 0 || entry.height == 0 || entry.width > 16384u || entry.height > 16384u || entry.filter > 1u) {
+			ReleaseRavuZoomLut();
+			return E_INVALIDARG;
+		}
+
+		DXGI_FORMAT dxgiFmt = DXGI_FORMAT_UNKNOWN;
+		UINT bpp = 0;
+		switch (entry.format) {
+		case 1:  dxgiFmt = DXGI_FORMAT_R16G16B16A16_FLOAT; bpp = 8;  break;
+		case 2:  dxgiFmt = DXGI_FORMAT_R32G32B32A32_FLOAT; bpp = 16; break;
+		case 3:  dxgiFmt = DXGI_FORMAT_R16_FLOAT;          bpp = 2;  break;
+		case 4:  dxgiFmt = DXGI_FORMAT_R32_FLOAT;          bpp = 4;  break;
+		case 5:  dxgiFmt = DXGI_FORMAT_R16G16_FLOAT;       bpp = 4;  break;
+		case 6:  dxgiFmt = DXGI_FORMAT_R32G32_FLOAT;       bpp = 8;  break;
+		case 7:  dxgiFmt = DXGI_FORMAT_R8_UNORM;           bpp = 1;  break;
+		case 8:  dxgiFmt = DXGI_FORMAT_R8G8_UNORM;         bpp = 2;  break;
+		case 9:  dxgiFmt = DXGI_FORMAT_R8G8B8A8_UNORM;     bpp = 4;  break;
+		case 10: dxgiFmt = DXGI_FORMAT_R16_UNORM;          bpp = 2;  break;
+		case 11: dxgiFmt = DXGI_FORMAT_R16G16_UNORM;       bpp = 4;  break;
+		case 12: dxgiFmt = DXGI_FORMAT_R16G16B16A16_UNORM; bpp = 8;  break;
+		default:
+			ReleaseRavuZoomLut();
+			return E_INVALIDARG;
+		}
+
+		const uint64_t expectedDataSize = static_cast<uint64_t>(entry.width) * entry.height * bpp;
+		if (entry.dataSize != expectedDataSize || offset + expectedDataSize > size) {
+			ReleaseRavuZoomLut();
+			return E_INVALIDARG;
+		}
+
+		D3D11_TEXTURE2D_DESC desc = {};
+		desc.Width = entry.width;
+		desc.Height = entry.height;
+		desc.MipLevels = 1;
+		desc.ArraySize = 1;
+		desc.Format = dxgiFmt;
+		desc.SampleDesc.Count = 1;
+		desc.Usage = D3D11_USAGE_IMMUTABLE;
+		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+		D3D11_SUBRESOURCE_DATA initData = {};
+		initData.pSysMem = base + offset;
+		initData.SysMemPitch = entry.width * bpp;
+
+		offset += expectedDataSize;
+
+		hr = m_pDevice->CreateTexture2D(&desc, &initData, &m_pRavuZoomLuts[i]);
+		if (FAILED(hr)) {
+			ReleaseRavuZoomLut();
+			return hr;
+		}
+		hr = m_pDevice->CreateShaderResourceView(m_pRavuZoomLuts[i], nullptr, &m_pRavuZoomLutSRVs[i]);
+		if (FAILED(hr)) {
+			ReleaseRavuZoomLut();
+			return hr;
+		}
+		m_bRavuZoomLutNearest[i] = (entry.filter == 1u);
+	}
+
+	if (offset != size) {
+		ReleaseRavuZoomLut();
+		return E_INVALIDARG;
+	}
+	m_uRavuZoomLutCount = hdr.count;
+	return S_OK;
 }
 
 HRESULT CDX11VideoProcessor::EnsureEwaJinc3Luts()
@@ -3890,14 +4037,41 @@ void CDX11VideoProcessor::UpdateUpscalingShaders()
 {
 	m_pShaderUpscaleX.Release();
 	m_pShaderUpscaleY.Release();
+	m_uActiveUpscaleLutCount = 0;
+	for (UINT i = 0; i < MAX_UPSCALE_LUTS; i++) {
+		m_pActiveUpscaleLutSRVs[i] = nullptr;
+		m_bActiveUpscaleLutNearest[i] = false;
+	}
 
 	if (m_iUpscaling != UPSCALE_Nearest) {
 		if (m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp) {
 			if (SUCCEEDED(EnsureEwaJinc3Luts())
 				&& SUCCEEDED(CreatePShaderFromResource(&m_pShaderUpscaleX, s_Upscaling11ResIDs[m_iUpscaling].shaderX))) {
 				m_pShaderUpscaleY = m_pShaderUpscaleX;
+				m_uActiveUpscaleLutCount = 1;
+				m_pActiveUpscaleLutSRVs[0] = (m_iUpscaling == UPSCALE_EwaJinc3Sharp) ? m_pEwaJinc3SharpLutSRV.p : m_pEwaJinc3LutSRV.p;
+				m_bActiveUpscaleLutNearest[0] = false;
 			} else {
 				// Graceful fallback to Jinc2m if LUT or shader creation fails
+				EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleX, IDF_PS_11_INTERP_JINC2));
+				m_pShaderUpscaleY = m_pShaderUpscaleX;
+			}
+		} else if (m_iUpscaling == UPSCALE_RavuZoomArR3) {
+			if (SUCCEEDED(EnsureRavuZoomLut())
+				&& SUCCEEDED(CreatePShaderFromResource(&m_pShaderUpscaleX, s_Upscaling11ResIDs[m_iUpscaling].shaderX))) {
+				m_pShaderUpscaleY = m_pShaderUpscaleX;
+				m_uActiveUpscaleLutCount = m_uRavuZoomLutCount;
+				for (UINT i = 0; i < m_uRavuZoomLutCount; i++) {
+					m_pActiveUpscaleLutSRVs[i] = m_pRavuZoomLutSRVs[i].p;
+					m_bActiveUpscaleLutNearest[i] = m_bRavuZoomLutNearest[i];
+				}
+			} else if (SUCCEEDED(EnsureEwaJinc3Luts())
+				&& SUCCEEDED(CreatePShaderFromResource(&m_pShaderUpscaleX, IDF_PS_11_INTERP_EWAJINC3))) {
+				m_pShaderUpscaleY = m_pShaderUpscaleX;
+				m_uActiveUpscaleLutCount = 1;
+				m_pActiveUpscaleLutSRVs[0] = m_pEwaJinc3SharpLutSRV.p;
+				m_bActiveUpscaleLutNearest[0] = false;
+			} else {
 				EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleX, IDF_PS_11_INTERP_JINC2));
 				m_pShaderUpscaleY = m_pShaderUpscaleX;
 			}

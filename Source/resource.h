@@ -7,6 +7,7 @@
 #define IDS_MAINPROPPAGE_TITLE          104
 #define IDS_INFOPROPPAGE_TITLE          105
 #define IDF_DITHER_32X32_FLOAT16        401
+#define IDF_RAVU_ZOOM_AR_R3_LUT         402
 #define IDF_HLSL_ST2084                 501
 #define IDF_HLSL_HLG                    502
 #define IDF_HLSL_HDR_TONE_MAPPING       503
@@ -107,6 +108,7 @@
 #define IDF_PS_11_FIXCONVERT_HLG_TO_SDR_TM 888
 #define IDF_PS_11_DEBAND                889
 #define IDF_PS_11_FADE_DOWNSAMPLE       890
+#define IDF_PS_11_INTERP_RAVU_ZOOM_AR_R3 891
 #define IDF_PS_11_TEST                  900
 #define IDC_EDIT1                       1001
 #define IDC_EDIT2                       1002

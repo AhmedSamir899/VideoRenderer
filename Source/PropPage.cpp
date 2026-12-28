@@ -334,6 +334,7 @@ HRESULT CVRMainPPage::OnActivate()
 	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"Jinc2m");
 	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"EWA Jinc3");
 	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"EWA Jinc3 Sharp");
+	SendDlgItemMessageW(IDC_COMBO2, CB_ADDSTRING, 0, (LPARAM)L"RAVU-Zoom-AR-r3");
 
 	SendDlgItemMessageW(IDC_COMBO3, CB_ADDSTRING, 0, (LPARAM)L"Box");
 	SendDlgItemMessageW(IDC_COMBO3, CB_ADDSTRING, 0, (LPARAM)L"Bilinear");
@@ -450,7 +451,8 @@ HRESULT CVRMainPPage::OnActivate()
 		L"for brighter shadow detail in lit rooms.");
 	AddHint(IDC_COMBO2,
 		L"Used to increase image size when the\n"
-		"DVXA2/D3D11 Video Processor is not used for resizing.");
+		"DVXA2/D3D11 Video Processor is not used for resizing.\n"
+		"RAVU-Zoom-AR-r3 is Direct3D 11 only (falls back to EWA Jinc3 Sharp in D3D9).");
 	AddHint(IDC_COMBO3,
 		L"Used to reduce image size when the\n"
 		"DVXA2/D3D11 Video Processor is not used for resizing.");

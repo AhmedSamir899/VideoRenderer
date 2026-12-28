@@ -42,6 +42,7 @@ static const ScalingShaderResId s_Upscaling9ResIDs[UPSCALE_COUNT] = {
 	{IDF_PS_9_INTERP_JINC2,       IDF_PS_9_INTERP_JINC2,       L"Jinc2m"            },
 	{IDF_PS_9_INTERP_EWAJINC3,    IDF_PS_9_INTERP_EWAJINC3,    L"EWA Jinc3"         },
 	{IDF_PS_9_INTERP_EWAJINC3,    IDF_PS_9_INTERP_EWAJINC3,    L"EWA Jinc3 Sharp"         },
+	{IDF_PS_9_INTERP_EWAJINC3,    IDF_PS_9_INTERP_EWAJINC3,    L"EWA Jinc3 Sharp (D3D9)"  },
 };
 
 static const ScalingShaderResId s_Downscaling9ResIDs[DOWNSCALE_COUNT] = {
@@ -2389,13 +2390,13 @@ void CDX9VideoProcessor::UpdateUpscalingShaders()
 	m_pEwaJincLut.Release();
 
 	if (m_iUpscaling != UPSCALE_Nearest) {
-		const bool ewa = m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp;
+		const bool ewa = m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp || m_iUpscaling == UPSCALE_RavuZoomArR3;
 		if (!ewa || FAILED(CreateEwaJincLut(m_iUpscaling == UPSCALE_EwaJinc3 ? EwaJinc::BLUR_LANCZOS : EwaJinc::BLUR_LANCZOSSHARP))
 				|| FAILED(CreatePShaderFromResource(&m_pShaderUpscaleX, s_Upscaling9ResIDs[m_iUpscaling].shaderX))) {
 			m_pEwaJincLut.Release();
 			EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleX, ewa ? IDF_PS_9_INTERP_JINC2 : s_Upscaling9ResIDs[m_iUpscaling].shaderX));
 		}
-		if (m_iUpscaling == UPSCALE_Jinc2 || m_iUpscaling == UPSCALE_EwaJinc3 || m_iUpscaling == UPSCALE_EwaJinc3Sharp) {
+		if (m_iUpscaling == UPSCALE_Jinc2 || ewa) {
 			m_pShaderUpscaleY = m_pShaderUpscaleX;
 		} else {
 			EXECUTE_ASSERT(S_OK == CreatePShaderFromResource(&m_pShaderUpscaleY, s_Upscaling9ResIDs[m_iUpscaling].shaderY));

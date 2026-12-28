@@ -273,5 +273,8 @@
     <None Include="res\dither32x32float16.bin">
       <Filter>Resource Files</Filter>
     </None>
+    <None Include="res\ravu_zoom_ar_r3_lut.bin">
+      <Filter>Resource Files</Filter>
+    </None>
   </ItemGroup>
 </Project>

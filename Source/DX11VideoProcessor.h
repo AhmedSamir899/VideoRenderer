@@ -97,6 +97,14 @@ private:
 	CComPtr<ID3D11ShaderResourceView> m_pEwaJinc3LutSRV;
 	CComPtr<ID3D11Texture2D>      m_pEwaJinc3SharpLut;
 	CComPtr<ID3D11ShaderResourceView> m_pEwaJinc3SharpLutSRV;
+	static constexpr UINT MAX_UPSCALE_LUTS = 4;
+	CComPtr<ID3D11Texture2D>          m_pRavuZoomLuts[MAX_UPSCALE_LUTS];
+	CComPtr<ID3D11ShaderResourceView> m_pRavuZoomLutSRVs[MAX_UPSCALE_LUTS];
+	bool                              m_bRavuZoomLutNearest[MAX_UPSCALE_LUTS] = {};
+	UINT                              m_uRavuZoomLutCount = 0;
+	ID3D11ShaderResourceView*         m_pActiveUpscaleLutSRVs[MAX_UPSCALE_LUTS] = {};
+	bool                              m_bActiveUpscaleLutNearest[MAX_UPSCALE_LUTS] = {};
+	UINT                              m_uActiveUpscaleLutCount = 0;
 
 	DXGI_SWAP_EFFECT              m_UsedSwapEffect = DXGI_SWAP_EFFECT_DISCARD;
 
@@ -620,6 +628,8 @@ private:
 	HRESULT UpdateConvertColorShader();
 	HRESULT EnsureEwaJinc3Luts();
 	void ReleaseEwaJinc3Luts();
+	HRESULT EnsureRavuZoomLut();
+	void ReleaseRavuZoomLut();
 	HRESULT LoadLut3DFile(const std::wstring& path);
 	void ReleaseLut3D();
 	void UpdateAutoProfile();

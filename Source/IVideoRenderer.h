@@ -76,6 +76,7 @@ enum :int {
 	UPSCALE_Jinc2,
 	UPSCALE_EwaJinc3,
 	UPSCALE_EwaJinc3Sharp,
+	UPSCALE_RavuZoomArR3,
 	UPSCALE_COUNT
 };
 

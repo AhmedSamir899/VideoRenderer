@@ -157,6 +157,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="res\dither32x32float16.bin" />
+    <None Include="res\ravu_zoom_ar_r3_lut.bin" />
     <None Include="res\MpcVideoRenderer.rc2" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
