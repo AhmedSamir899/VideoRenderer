@@ -1421,7 +1421,7 @@ HRESULT CDX9VideoProcessor::CopySample(IMediaSample* pSample)
 	bool updateStats = false;
 
 	if (CComQIPtr<IMediaSideData> pMediaSideData = pSample) {
-		if (m_bSdrToneMapping) {
+		if (SourceIsHDR10orHLG()) {
 			// the curve is built from this.  Direct3D 11 reads the same two for its own peak
 			size_t hdrSize = 0;
 			MediaSideDataHDR* hdr = nullptr;
@@ -1468,25 +1468,25 @@ HRESULT CDX9VideoProcessor::CopySample(IMediaSample* pSample)
 					) != 0);
 
 				memcpy(&m_Dovi.msd, pDOVIMetadata, size);
-				const bool updateStats = !m_Dovi.bValid;
+				const bool doviStateChanged = !m_Dovi.bValid;
 				m_Dovi.bValid = true;
 
 				if (m_DXVA2VP.IsReady()) {
 					InitMediaType(&m_pFilter->m_inputMT);
 				}
-				else if (updateStats) {
+				else if (doviStateChanged) {
 					UpdateStatsStatic();
 				}
 
-				if (bYCCtoRGBChanged) {
+				if (bYCCtoRGBChanged || doviStateChanged) {
 					DLog(L"CDX9VideoProcessor::CopySample() : DoVi ycc_to_rgb_matrix is changed");
 					SetShaderConvertColorParams();
 				}
-				if (bRGBtoLMSChanged) {
+				if (bRGBtoLMSChanged || doviStateChanged) {
 					DLog(L"CDX9VideoProcessor::CopySample() : DoVi rgb_to_lms_matrix is changed");
 					UpdateConvertColorShader();
 				}
-				if (bMappingCurvesChanged) {
+				if (bMappingCurvesChanged || doviStateChanged) {
 					hr = SetShaderDoviCurvesPoly();
 				}
 			}
@@ -2004,7 +2004,10 @@ void CDX9VideoProcessor::Configure(const Settings_t& config)
 	// settings that do not require preparation
 	m_bShowStats           = config.bShowStats;
 	m_bDeintDouble         = config.bDeintDouble;
-	m_bInterpolateAt50pct  = config.bInterpolateAt50pct;
+	if (config.bInterpolateAt50pct != m_bInterpolateAt50pct) {
+		m_bInterpolateAt50pct = config.bInterpolateAt50pct;
+		UpdateScalingStrings();
+	}
 	m_bVBlankBeforePresent = config.bVBlankBeforePresent;
 	m_bAdjustPresentTime   = config.bAdjustPresentTime;
 	m_bDeintBlend          = config.bDeintBlend;
@@ -2191,6 +2194,7 @@ void CDX9VideoProcessor::SetRotation(int value)
 {
 	m_iRotation = value;
 	UpdateTexures();
+	UpdateScalingStrings();
 }
 
 void CDX9VideoProcessor::SetStereo3dTransform(int value)
@@ -2652,6 +2656,9 @@ void CDX9VideoProcessor::ReleaseHdrMeasure()
 
 void CDX9VideoProcessor::ResetHdrMeasureState()
 {
+	m_bHdrMeasuredValid = false;
+	m_HdrMeasureSampleId = UINT_MAX;
+	m_bHdrMeasuredSecond = false;
 	if (m_pD3DDevEx) {
 		bool stagingZeroed = false;
 		if (m_pHdrStateStaging) {
@@ -2676,7 +2683,7 @@ void CDX9VideoProcessor::ResetHdrMeasureState()
 	m_fHdrMeasuredPeakNits = 0.0f;
 }
 
-HRESULT CDX9VideoProcessor::MeasureHdrPeak(IDirect3DTexture9* pTexture, const CRect& rect)
+HRESULT CDX9VideoProcessor::MeasureHdrPeak(IDirect3DTexture9* pTexture, const CRect& rect, const bool second)
 {
 	if (!pTexture || m_TexHdrPeak.empty() || !m_TexHdrState[0].pTexture || !m_pPSHdrPeakState) {
 		return E_ABORT;
@@ -2702,7 +2709,12 @@ HRESULT CDX9VideoProcessor::MeasureHdrPeak(IDirect3DTexture9* pTexture, const CR
 		m_bHdrStatsCopyPending = false;
 	}
 
-	float frameTime = m_rtAvgTimePerFrame > 0 ? static_cast<float>(m_rtAvgTimePerFrame) / 10000000.0f : 1.0f / 24.0f;
+	if (m_bHdrMeasuredValid && m_HdrMeasureSampleId == m_SampleCounter && (!second || m_bHdrMeasuredSecond)) {
+		return S_OK;
+	}
+
+	const REFERENCE_TIME avgDur = m_rtAvgTimePerFrame > 0 ? m_rtAvgTimePerFrame : m_pFilter->m_FrameStats.GetAverageFrameDuration();
+	float frameTime = avgDur > 0 ? static_cast<float>(avgDur) / 10000000.0f : 1.0f / 24.0f;
 	if (m_bDeintDouble && m_bInterlaced && m_DXVA2VP.IsReady()) {
 		frameTime *= 0.5f; // two Render() calls per source frame
 	}
@@ -2770,6 +2782,11 @@ HRESULT CDX9VideoProcessor::MeasureHdrPeak(IDirect3DTexture9* pTexture, const CR
 	if (pOldRT) {
 		m_pD3DDevEx->SetRenderTarget(0, pOldRT);
 		pOldRT->Release();
+	}
+	if (SUCCEEDED(hr)) {
+		m_bHdrMeasuredValid = true;
+		m_HdrMeasureSampleId = m_SampleCounter;
+		m_bHdrMeasuredSecond = second;
 	}
 	return hr;
 }
@@ -3150,7 +3167,7 @@ HRESULT CDX9VideoProcessor::Process(IDirect3DSurface9* pRenderTarget, const CRec
 
 		if (m_pPSCorrection) {
 			StepSetting();
-			const bool bMeasured = m_bSdrMeasureActive && MeasureHdrPeak(pInputTexture, rect) == S_OK;
+			const bool bMeasured = m_bSdrMeasureActive && MeasureHdrPeak(pInputTexture, rect, second) == S_OK;
 			float fConstDataHDR[][4] = {
 				{10000.0f / m_iSDRDisplayNits, GetSdrToneMappingPeak(), 0.0f, 0.0f}
 			};

@@ -989,12 +989,12 @@ HRESULT GetShaderConvertColor(
 		  "}\n";
 	const char* const satGammaCode = bSaturationOklab
 		? "if (cm_s != 1.0) {\n"
-		  "    float3 lin = pow(max(color.rgb, 0.0), 2.2);\n"
+		  "    float3 lin = pow(saturate(color.rgb), 2.2);\n"
 		  "    lin = SaturateOklab(lin, cm_s);\n"
 		  "    color.rgb = pow(lin, 1.0/2.2);\n"
 		  "}\n"
 		: "if (cm_s != 1.0) {\n"
-		  "    float3 lin = pow(max(color.rgb, 0.0), 2.2);\n"
+		  "    float3 lin = pow(saturate(color.rgb), 2.2);\n"
 		  "    lin = SaturateLinear(lin, cm_s, float3(0.2126, 0.7152, 0.0722));\n"
 		  "    color.rgb = pow(lin, 1.0/2.2);\n"
 		  "}\n";

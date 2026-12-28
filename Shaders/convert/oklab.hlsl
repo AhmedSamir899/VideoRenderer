@@ -3,7 +3,10 @@
 
 inline float SignedCbrt(float x)
 {
-	return (x >= 0.0) ? pow(max(x, 1e-12), 1.0 / 3.0) : -pow(max(-x, 1e-12), 1.0 / 3.0);
+	if (abs(x) < 1e-12) {
+		return 0.0;
+	}
+	return (x > 0.0) ? pow(x, 1.0 / 3.0) : -pow(-x, 1.0 / 3.0);
 }
 
 inline float3 LinearBT709ToOklab(float3 c)

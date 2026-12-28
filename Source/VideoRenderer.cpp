@@ -82,11 +82,11 @@
 #define OPT_UseD3DFullscreen               L"UseD3DFullscreen"
 #define OPT_DisplayNits                    L"DisplayNits"
 #define OPT_SdrToneMappingType             L"SdrToneMappingType"
+#define OPT_AutoProfileBt1886              L"AutoProfileBt1886"
 // registry only, not saved
 #define OPT_SdrPeakWindowMs                L"SdrPeakWindowMs"
 #define OPT_SdrPeakFloorNits               L"SdrPeakFloorNits"
 #define OPT_SdrPeakSceneCuts               L"SdrPeakSceneCuts"
-#define OPT_AutoProfileBt1886              L"AutoProfileBt1886"
 
 static std::atomic_int g_nInstance = 0;
 static const wchar_t g_szClassName[] = L"VRWindow";
@@ -773,10 +773,12 @@ void CMpcVideoRenderer::OnWindowMove()
 		const HMONITOR hMon = MonitorFromWindow(m_hWnd, MONITOR_DEFAULTTONEAREST);
 		if (hMon != m_hMon) {
 			// the auto profile reads ICC profile, primaries and luminance per monitor, which needs a re-init
+			bool needPausedRedraw = false;
 			if (m_Sets.bReinitByDisplay || (m_Sets.bAutoProfile && m_VideoProcessor->Type() == VP_DX11)) {
 				CAutoLock cRendererLock(&m_RendererLock);
 
 				Init(true);
+				needPausedRedraw = (m_State == State_Paused);
 			}
 			else if (m_VideoProcessor->Type() == VP_DX11) {
 				CAutoLock cRendererLock(&m_RendererLock);
@@ -787,6 +789,9 @@ void CMpcVideoRenderer::OnWindowMove()
 			m_hMon = hMon;
 			UpdateDisplayInfo();
 			m_VideoProcessor->UpdateStatsByDisplay();
+			if (needPausedRedraw) {
+				Redraw();
+			}
 		}
 	}
 }

@@ -211,6 +211,9 @@ HRESULT CD3D9Dots::UpdateVertexBuffer()
 {
 	HRESULT hr = S_FALSE;
 	UINT vertexSize = m_Vertices.size() * sizeof(POINTVERTEX9);
+	if (vertexSize == 0) {
+		return S_FALSE;
+	}
 
 	if (m_pVertexBuffer) {
 		D3DVERTEXBUFFER_DESC desc;
@@ -238,6 +241,9 @@ HRESULT CD3D9Dots::UpdateVertexBuffer()
 
 HRESULT CD3D9Dots::Draw()
 {
+	if (m_Vertices.empty() || !m_pVertexBuffer) {
+		return S_FALSE;
+	}
 	if (m_bAlphaBlend) {
 		m_pDevice->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
 		m_pDevice->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);

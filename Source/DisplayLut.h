@@ -86,7 +86,7 @@ namespace DisplayLut
 				out[i][j] = inv[i][0] * s[0][j] + inv[i][1] * s[1][j] + inv[i][2] * s[2][j];
 				sum += out[i][j];
 			}
-			if (std::fabs(sum) < 1e-9) {
+			if (!std::isfinite(sum) || sum <= 1e-9) {
 				return false;
 			}
 			for (int j = 0; j < 3; j++) {

@@ -179,6 +179,9 @@ private:
 	float m_fHdrMeasuredPeakNits  = 0.0f;
 	float m_fHdrSmoothedPeakNits  = 0.0f;
 	float m_fLastSdrPeak          = -1.0f;
+	bool  m_bHdrMeasuredValid     = false;
+	UINT  m_HdrMeasureSampleId    = UINT_MAX;
+	bool  m_bHdrMeasuredSecond    = false;
 
 	struct HdrMeasureConstants_t {
 		UINT rectOrigin[2];
@@ -373,6 +376,7 @@ private:
 
 	bool m_bHDRModeChangeOutside = false;
 
+	void QueryDisplayOutputDesc1(const bool bHdrOutput, const bool updateMaxDisplayLum);
 	void FillDisplayParams();
 
 public:
@@ -398,7 +402,7 @@ private:
 	HRESULT InitHdrMeasure();
 	void ReleaseHdrMeasure();
 	void ResetHdrMeasureState();
-	HRESULT MeasureHdrPeak(const Tex2D_t& tex, const CRect& rect);
+	HRESULT MeasureHdrPeak(const Tex2D_t& tex, const CRect& rect, const bool second = false);
 	// geometry of the texture given to MeasureHdrPeak(): where the whole picture is and how it was turned
 	CRect m_measurePicture;
 	int   m_measureRotation = 0;
@@ -484,8 +488,8 @@ private:
 			return false;
 		}
 		const bool passthrough = m_bHdrPassthroughSupport && (m_bHdrPassthrough || m_bHdrLocalToneMapping);
-		// RTX Video HDR exists only in the D3D11 VP, keep it and let the driver apply the saturation
-		const bool rtxVideoHdr = m_bVPRTXVideoHDR && passthrough && m_iTexFormat != TEXFMT_8INT && !SourceIsHDR();
+		// RTX Video HDR exists only on Nvidia D3D11 VP, keep it and let the driver apply the saturation
+		const bool rtxVideoHdr = m_bVPRTXVideoHDR && passthrough && m_VendorId == PCIV_NVIDIA && m_iTexFormat != TEXFMT_8INT && !SourceIsHDR();
 		// at default saturation the linear and Oklab modes change nothing
 		const bool saturation = EffectiveSaturationMode() >= SATMODE_LinearLight && !rtxVideoHdr
 			&& std::abs(DXVA2FixedToFloat(m_DXVA2ProcAmpValues.Saturation) - 1.0f) > 1e-4f;

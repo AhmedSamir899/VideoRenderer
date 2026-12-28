@@ -87,6 +87,9 @@ private:
 	bool m_bSdrMeasureActive = false;
 	bool m_bHdrStatsCopyPending = false;
 	float m_fHdrMeasuredPeakNits = 0.0f;  // for the statistics only
+	bool m_bHdrMeasuredValid = false;
+	UINT m_HdrMeasureSampleId = UINT_MAX;
+	bool m_bHdrMeasuredSecond = false;
 	CComPtr<IDirect3DPixelShader9> m_pPSConvertColor;
 	CComPtr<IDirect3DPixelShader9> m_pPSConvertColorDeint;
 	struct {
@@ -251,7 +254,7 @@ private:
 	HRESULT InitHdrMeasure(const UINT width, const UINT height);
 	void ReleaseHdrMeasure();
 	void ResetHdrMeasureState();
-	HRESULT MeasureHdrPeak(IDirect3DTexture9* pTexture, const CRect& rect);
+	HRESULT MeasureHdrPeak(IDirect3DTexture9* pTexture, const CRect& rect, const bool second = false);
 	HRESULT ConvertColorPass(IDirect3DSurface9* pRenderTarget);
 	HRESULT ResizeShaderPass(IDirect3DTexture9* pTexture, IDirect3DSurface9* pRenderTarget, const CRect& srcRect, const CRect& dstRect);
 	HRESULT FinalPass(IDirect3DTexture9* pTexture, IDirect3DSurface9* pRenderTarget, const CRect& srcRect, const CRect& dstRect);

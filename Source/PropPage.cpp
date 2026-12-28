@@ -201,7 +201,7 @@ void CVRMainPPage::EnableControls()
 	GetDlgItem(IDC_COMBO_DEBAND_FADE).EnableWindow(m_SetsPP.bUseD3D11);
 	GetDlgItem(IDC_CHECK_AUTOPROFILE).EnableWindow(m_SetsPP.bUseD3D11);
 	GetDlgItem(IDC_CHECK_BT1886).EnableWindow(m_SetsPP.bUseD3D11 && m_SetsPP.bAutoProfile);
-	for (const int id : { IDC_COMBO_CAS, IDC_COMBO_GRAIN, IDC_CHECK_ABSPLIT, IDC_EDIT_LUT, IDC_BUTTON_LUT }) {
+	for (const int id : { IDC_STATIC_CAS, IDC_COMBO_CAS, IDC_STATIC_GRAIN, IDC_COMBO_GRAIN, IDC_CHECK_ABSPLIT, IDC_STATIC_LUT, IDC_EDIT_LUT, IDC_BUTTON_LUT }) {
 		GetDlgItem(id).EnableWindow(m_SetsPP.bUseD3D11);
 	}
 	GetDlgItem(IDC_STATIC_SDRTM).EnableWindow(m_SetsPP.bConvertToSdr);
@@ -659,7 +659,7 @@ INT_PTR CVRMainPPage::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPAR
 					m_SetsPP.iTexFormat = lValue;
 					SetDirty();
 #ifdef _WIN64
-					GetDlgItem(IDC_CHECK19).EnableWindow(m_SetsPP.bUseD3D11 && (m_SetsPP.bHdrPassthrough || m_SetsPP.bHdrLocalToneMapping) && m_SetsPP.iTexFormat != TEXFMT_8INT);
+					GetDlgItem(IDC_CHECK19).EnableWindow(IsWindows10OrGreater() && m_SetsPP.bUseD3D11 && (m_SetsPP.bHdrPassthrough || m_SetsPP.bHdrLocalToneMapping) && m_SetsPP.iTexFormat != TEXFMT_8INT);
 #endif
 				}
 				return (LRESULT)1;

@@ -298,6 +298,9 @@ HRESULT CD3D11Dots::UpdateVertexBuffer()
 {
 	HRESULT hr = S_FALSE;
 	UINT vertexSize = m_Vertices.size() * sizeof(POINTVERTEX11);
+	if (vertexSize == 0) {
+		return S_FALSE;
+	}
 
 	D3D11_BUFFER_DESC desc;
 
@@ -327,6 +330,9 @@ HRESULT CD3D11Dots::UpdateVertexBuffer()
 
 void CD3D11Dots::Draw()
 {
+	if (m_Vertices.empty() || !m_pVertexBuffer) {
+		return;
+	}
 	HRESULT hr = S_OK;
 	UINT Stride = sizeof(POINTVERTEX11);
 	UINT Offset = 0;

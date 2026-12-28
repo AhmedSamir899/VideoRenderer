@@ -336,7 +336,7 @@ float4 main(PS_INPUT input) : SV_Target
 #ifdef MEASURED
 	const float peak = measured[1].z;
 	if (peak > 0.0f)
-		contentNits = min(peak, 10000.0f);
+		contentNits = clamp(peak, 10.1f, 10000.0f);
 #endif
 
 	if (selection == 7)

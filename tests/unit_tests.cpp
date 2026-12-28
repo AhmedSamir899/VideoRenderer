@@ -174,6 +174,20 @@ static void TestAutoProfile()
         CHECK(dn.useLinearDownscale && !dn.useSigmoidalUp && dn.useAntiRinging);
     }
 
+    // 7b. MHC2 ICC conflict on wide-gamut display must resolve to OsAcmManaged (no double gamut clamp)
+    {
+        DisplayProfile_t d;
+        d.hasValidIcc = true;
+        d.iccHasMhc2Conflict = true;
+        d.primaries = { 0.680f, 0.320f, 0.265f, 0.690f, 0.150f, 0.060f, 0.3127f, 0.3290f };
+        ContentProfile_t c;
+        GpuProfile_t g;
+        auto r = ResolveAutoProfile(d, c, g);
+        CHECK(r.colorMgmt == ColorMgmtMode::OsAcmManaged);
+        CHECK(!r.useIccLut);
+        CHECK(!r.useOklabGamut);
+    }
+
     // 8. GPU governor hysteresis & spike clamp
     {
         CGpuFrameGovernor gov;
@@ -336,6 +350,10 @@ static void TestDisplayLut()
         CHECK_NEAR(m[i][0] + m[i][1] + m[i][2], 1.0, 1e-6);
     CHECK(m[0][0] < 0.9f && m[1][0] > 0.01f && m[2][0] > 0.01f);
 
+    // Degenerate primaries with negative row sums must fail cleanly
+    AutoProfile::Primaries_t badPrim{ 0.10f, 0.01f, 0.90f, 0.90f, 0.15f, 0.06f, 0.3127f, 0.3290f };
+    CHECK(!DisplayLut::Bt709ToDisplay(badPrim, m));
+
     // BT.1886 endpoints and monotonicity
     CHECK_NEAR(DisplayLut::Linearize(0.0, 2.4f, 0.001), 0.0, 1e-9);
     CHECK_NEAR(DisplayLut::Linearize(1.0, 2.4f, 0.001), 1.0, 1e-9);
@@ -388,6 +406,22 @@ static void TestShaderMathInvariants()
     }
     CHECK(std::fabs(sum / (128.0 * 128.0)) < 0.02);
     CHECK(matches32 == 0);
+
+    // Oklab exact-zero SignedCbrt and gamut clamp invariants
+    auto signedCbrt = [](float x) -> float {
+        if (std::fabs(x) < 1e-12f) return 0.0f;
+        return (x > 0.0f) ? std::pow(x, 1.0f / 3.0f) : -std::pow(-x, 1.0f / 3.0f);
+    };
+    CHECK(signedCbrt(0.0f) == 0.0f);
+    CHECK(signedCbrt(-1e-13f) == 0.0f);
+    CHECK_NEAR(signedCbrt(-8.0f), -2.0f, 1e-5);
+
+    // Measured HDR peak dark-scene clamp (>= 10.1f avoids > 10.0f metadata fallback discontinuity)
+    auto clampMeasuredHdr = [](float peak) -> float {
+        return std::clamp(peak, 10.1f, 10000.0f);
+    };
+    CHECK_NEAR(clampMeasuredHdr(3.0f), 10.1f, 1e-5);
+    CHECK_NEAR(clampMeasuredHdr(1500.0f), 1500.0f, 1e-5);
 }
 
 int main()

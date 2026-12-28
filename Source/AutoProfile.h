@@ -149,6 +149,9 @@ namespace AutoProfile {
 			out.colorMgmt = ColorMgmtMode::Icc3dLut;
 			out.useIccLut = true;
 			out.effectiveMaxNits = SanitizeFiniteClamp(disp.maxLuminanceNits, 300.0f, 80.0f, 1000.0f);
+		} else if (disp.hasValidIcc && disp.iccHasMhc2Conflict) {
+			out.colorMgmt = ColorMgmtMode::OsAcmManaged;
+			out.effectiveMaxNits = SanitizeFiniteClamp(disp.maxLuminanceNits, 300.0f, 80.0f, 1000.0f);
 		} else if (IsWideGamutPrimaries(disp.primaries)) {
 			out.colorMgmt = ColorMgmtMode::WideGamutOklab;
 			// Display primaries gamut mapping uses the 3D LUT in UpdateDisplayLut(); keep Oklab saturation mode gated on hasGamutMapMatrix.

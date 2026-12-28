@@ -553,7 +553,8 @@ void CopyFrameRGB48(const UINT lines, BYTE* dst, UINT dst_pitch, const BYTE* src
 	for (UINT y = 0; y < lines; ++y) {
 		uint64_t* src64 = (uint64_t*)src;
 		uint64_t* dst64 = (uint64_t*)dst;
-		for (UINT i = 0; i < line_pixels4; i += 4) {
+		UINT i = 0;
+		for (; i < line_pixels4; i += 4) {
 			uint64_t sa = src64[0];
 			uint64_t sb = src64[1];
 			uint64_t sc = src64[2];
@@ -564,6 +565,19 @@ void CopyFrameRGB48(const UINT lines, BYTE* dst, UINT dst_pitch, const BYTE* src
 			dst64[i + 3] = sc >> 16;
 
 			src64 += 3;
+		}
+
+		if (i < line_pixels) {
+			const uint16_t* src16 = reinterpret_cast<const uint16_t*>(src64);
+			uint16_t* dst16 = reinterpret_cast<uint16_t*>(&dst64[i]);
+			for (; i < line_pixels; ++i) {
+				dst16[0] = src16[0];
+				dst16[1] = src16[1];
+				dst16[2] = src16[2];
+				dst16[3] = 0xffff;
+				src16 += 3;
+				dst16 += 4;
+			}
 		}
 
 		src += src_pitch;

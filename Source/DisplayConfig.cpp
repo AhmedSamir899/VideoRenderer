@@ -31,6 +31,9 @@
 #ifndef CPT_ICC
 #define CPT_ICC static_cast<COLORPROFILETYPE>(0)
 #endif
+#ifndef CPST_NONE
+#define CPST_NONE static_cast<COLORPROFILESUBTYPE>(0)
+#endif
 #ifndef CPST_STANDARD_DISPLAY_COLOR_MODE
 #define CPST_STANDARD_DISPLAY_COLOR_MODE static_cast<COLORPROFILESUBTYPE>(7)
 #endif
@@ -180,20 +183,27 @@ static void QueryDisplayColorProfiles(LUID adapterId, UINT32 sourceId, std::wstr
 					scope = queriedScope;
 				}
 			}
-			LPWSTR pPath = nullptr;
-			HRESULT hr = pfn(scope, adapterId, sourceId, CPT_ICC, subType, &pPath);
-			if ((FAILED(hr) || !pPath || !*pPath) && scope != WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE) {
+			auto trySubType = [&](COLORPROFILESUBTYPE st) -> bool {
+				LPWSTR pPath = nullptr;
+				HRESULT hr = pfn(scope, adapterId, sourceId, CPT_ICC, st, &pPath);
+				if ((FAILED(hr) || !pPath || !*pPath) && scope != WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE) {
+					if (pPath) {
+						LocalFree(pPath);
+						pPath = nullptr;
+					}
+					hr = pfn(WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE, adapterId, sourceId, CPT_ICC, st, &pPath);
+				}
+				const bool ok = SUCCEEDED(hr) && pPath && *pPath;
+				if (ok) {
+					outPath = ResolveColorProfilePath(pPath, pfnGetColorDir);
+				}
 				if (pPath) {
 					LocalFree(pPath);
-					pPath = nullptr;
 				}
-				hr = pfn(WCS_PROFILE_MANAGEMENT_SCOPE_SYSTEM_WIDE, adapterId, sourceId, CPT_ICC, subType, &pPath);
-			}
-			if (SUCCEEDED(hr) && pPath) {
-				outPath = ResolveColorProfilePath(pPath, pfnGetColorDir);
-				LocalFree(pPath);
-			} else if (pPath) {
-				LocalFree(pPath);
+				return ok && !outPath.empty();
+			};
+			if (!trySubType(subType) && subType == CPST_STANDARD_DISPLAY_COLOR_MODE) {
+				trySubType(CPST_NONE);
 			}
 		};
 		queryDefault(CPST_STANDARD_DISPLAY_COLOR_MODE, outSdr);
