@@ -249,7 +249,7 @@ public:
 
 	HRESULT InitInputTextures(ID3D11Device* pDevice);
 
-	bool IsVideoDeviceOk() { return (m_pVideoDevice != nullptr); }
+	bool IsVideoDeviceOk() const { return (m_pVideoDevice != nullptr); }
 	BOOL IsReady();
 	void GetVPParams(D3D11_VIDEO_PROCESSOR_CAPS& caps, UINT& rateConvIndex, D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS& rateConvCaps);
 	BOOL IsPqSupported() { return m_bConvSupportedG2084; }
